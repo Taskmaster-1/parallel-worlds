@@ -14,6 +14,9 @@ h1 { margin: 0 0 6px; font-size: 27px; line-height: 1.08; font-weight: 700; lett
 .big small { display: block; font-size: 13px; font-weight: 500; }
 .big:hover { background: #a92209; }
 .big[disabled] { opacity: .6; cursor: default; }
+#panel strong { color: var(--ink); }
+.link { padding: 6px 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.link:hover { color: var(--coral-ink); }
 .tools { display: grid; margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
 .tools button { width: 100%; min-height: 42px; padding: 8px 4px; text-align: left; border-bottom: 1px solid var(--rule); }
 .tools li:last-child button { border-bottom: 0; }

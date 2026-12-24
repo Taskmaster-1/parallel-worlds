@@ -67,6 +67,19 @@ const checks = {
     await page.getByRole('button', { name: 'Start over' }).waitFor()
     return page
   },
+  async 'a rescue scores one change and keeps the best try'() {
+    const page = await open('?test&rescue=2026-12-25')
+    const before = Number(/(\d+) of the 420/.exec(await page.locator('#panel').innerText())[1])
+    assert.ok(before >= 150, `a rescue needs an outbreak, got ${before}`)
+    await page.evaluate(() => pw.change({ kind: 3, target: 17 * 36 + 19, amount: 0 }))
+    await page.getByText(`${before} would have caught it.`).waitFor()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await page.getByText('after 1 try.').waitFor()
+    // Stop the clock first, or a slow machine is past 08:20 before it can look.
+    await page.evaluate(() => { pw.pause(); const s = document.getElementById('scrub'); s.value = 0; s.dispatchEvent(new Event('input')) })
+    await page.waitForFunction(() => document.getElementById('clock').textContent === '08:20')
+    return page
+  },
   async 'the search finds a butterfly'() {
     const page = await open('?test')
     await at(page, 982)

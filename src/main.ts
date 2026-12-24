@@ -3,6 +3,7 @@ import './style.css'
 import { findButterfly } from './butterfly'
 import { C, CELLS, DAY, Do, Engine, HORIZON, Kind, PEOPLE, TILE, type Choice, type Difference } from './engine'
 import { History } from './history'
+import { addTry, prettyDate, record, RESCUE_START, rescueSeed, today, validDate } from './rescue'
 import { Stage } from './stage'
 import { clockOf, dayOf, describeChoice, describePerson, firstKinds, fluChain, lifeOf, nameOf, placeOf, twists } from './story'
 
@@ -24,7 +25,8 @@ async function start() {
   const testing = import.meta.env.DEV || new URLSearchParams(location.search).has('test')
   const shared = readLink()
   const engine = await Engine.open(ENGINE)
-  const history = new History(engine, shared?.seed ?? city())
+  const rescue = shared ? null : validDate(new URLSearchParams(location.search).get('rescue'))
+  const history = new History(engine, shared?.seed ?? (rescue ? rescueSeed(engine, rescue) : city()))
   history.seek(0)
   const kinds = firstKinds(engine.a)
   const canvas = $<HTMLCanvasElement>('stage')
@@ -58,6 +60,7 @@ async function start() {
     tip.hidden = true
     time = Math.floor(time)
     drawn = -1
+    if (rescue) { showRescued(); setPlaying(true); if (speed === 0) setSpeed(1); drawGraph(); return true }
     window.history.replaceState(null, '', `${location.pathname}#${[history.seed, history.fork, choice.kind, choice.target].join('-')}`)
     drawGraph()
     showResult()
@@ -66,12 +69,14 @@ async function start() {
     return true
   }
   function startOver() {
+    search?.abort()
     time = Math.max(START, history.fork)
     history.undo()
     unfollow()
     focus = -1
     drawn = -1
-    window.history.replaceState(null, '', `${location.pathname}?city=${history.seed}`)
+    if (rescue) time = RESCUE_START
+    else window.history.replaceState(null, '', `${location.pathname}?city=${history.seed}`)
     drawGraph()
     showTools()
   }
@@ -83,7 +88,9 @@ async function start() {
   function back() {
     unfollow()
     focus = history.choice && (history.choice.kind === Do.delay || history.choice.kind === Do.stayHome) ? history.choice.target : -1
-    if (history.choice) showResult(); else showTools()
+    if (!history.choice) showTools()
+    else if (rescue) showRescued(false)
+    else showResult()
   }
   /** Follow one person, and lay their two lives side by side. */
   function follow(person: number, changed: boolean) {
@@ -129,14 +136,27 @@ async function start() {
 
   function showTools(message = 'Stop the city at any moment, change one thing, and watch both futures. Click anyone to follow them.') {
     listed = ''
+    const tools = TOOLS.map((t) => `<li><button data-kind="${t.kind}" aria-pressed="${t.kind === tool}">${t.kind === tool ? `${t.hint}…` : t.label}</button></li>`).join('')
+    const wire = () => panel.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => { b.onclick = () => setTool(Number(b.dataset.kind)) })
+    if (rescue) {
+      const { best, tries } = record(rescue)
+      panel.innerHTML = `<h1>Rescue for ${prettyDate(rescue)}</h1><p><strong>${history.ending(C.infected).original} of the ${PEOPLE} people here will catch the flu.</strong> You can change one thing. Green faces have it already.</p>
+        ${tries ? `<p>Your best so far: ${best} saved, after ${tries} ${tries === 1 ? 'try' : 'tries'}.</p>` : ''}
+        <ul class="tools">${tools}<li><button id="leave">Leave the rescue</button></li></ul>`
+      $('leave').onclick = () => { location.href = location.pathname }
+      wire()
+      return
+    }
     panel.innerHTML = `<h1>Parallel Worlds</h1><p id="message"></p>
       <button class="big" id="find">Find the butterfly<small>Try holding up each of the ${PEOPLE} people here</small></button>
-      <ul class="tools">${TOOLS.map((t) => `<li><button data-kind="${t.kind}" aria-pressed="${t.kind === tool}">${t.kind === tool ? `${t.hint}…` : t.label}</button></li>`).join('')}
+      <ul class="tools">
+      <li><button id="daily">Today’s rescue: stop an outbreak</button></li>${tools}
       <li><button id="another">Visit another city</button></li></ul>`
-    $('another').onclick = () => { location.search = `?city=${1 + Math.floor(Math.random() * 99999)}` }
+    $('daily').onclick = () => { location.href = `${location.pathname}?rescue=${today()}` }
+    $('another').onclick = () => { location.href = `${location.pathname}?city=${1 + Math.floor(Math.random() * 99999)}` }
     $('message').textContent = message
     $('find').onclick = find
-    panel.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => { b.onclick = () => setTool(Number(b.dataset.kind)) })
+    wire()
   }
 
   async function find() {
@@ -154,7 +174,7 @@ async function start() {
     try {
       const moment = history.moment(at)
       drawn = -1
-      const results = await findButterfly(ENGINE, moment, (done) => {
+      const results = await findButterfly(ENGINE, moment, Do.delay, (done) => {
         bar.value = done.length
         const best = done.reduce((x, y) => (y.lives > x.lives ? y : x))
         if (best.lives) $('found').textContent = `Biggest so far: ${nameOf(best.person)}, ${best.lives} lives changed.`
@@ -173,6 +193,47 @@ async function start() {
     search = null
   }
 
+  let par = -1
+  /** The verdict on a rescue. `fresh` is false when coming back from following someone. */
+  function showRescued(fresh = true) {
+    listed = ''
+    const { original, changed } = history.ending(C.infected), saved = original - changed
+    const { best, tries } = fresh ? addTry(rescue!, saved) : record(rescue!)
+    panel.innerHTML = `<h1 id="what"></h1><div class="count"><b>${Math.abs(saved)}</b> ${saved < 0 ? 'more people caught the flu' : saved === 1 ? 'person saved' : 'people saved'}</div>
+      <p>${original} would have caught it. Now ${changed} do. ${saved <= 0 ? 'Every change has side effects.' : ''}</p>
+      <p>Your best: ${best}, after ${tries} ${tries === 1 ? 'try' : 'tries'}.</p>
+      <p id="par"></p>
+      <div class="row"><button id="share">Copy result</button><button id="over">Try again</button></div>`
+    $('what').textContent = describeChoice(history.choice!, kinds)
+    $('over').onclick = startOver
+    $('share').onclick = () => copy($('share'), 'Copy result', `Parallel Worlds rescue, ${prettyDate(rescue!)}: I saved ${best} of ${original} people from the flu by changing one thing.\n${location.origin}${location.pathname}?rescue=${rescue}`)
+    showPar()
+  }
+  function showPar() {
+    const box = document.getElementById('par')
+    if (!box) return
+    if (par >= 0) { box.textContent = `Keeping the right person at home on Tuesday at 08:20 saves ${par}.`; return }
+    box.innerHTML = '<button class="link">What is the best person to keep at home worth?</button>'
+    box.querySelector('button')!.onclick = async () => {
+      box.textContent = `Trying all ${PEOPLE} people…`
+      const now = Math.floor(time), base = history.ending(C.infected).original
+      search = new AbortController()
+      try {
+        const moment = history.moment(RESCUE_START)
+        const results = await findButterfly(ENGINE, moment, Do.stayHome, () => {}, search.signal)
+        par = Math.max(0, base - Math.min(...results.map((r) => r.infected)))
+      } catch { box.textContent = 'That search failed. Try again.' }
+      search = null
+      time = now
+      drawn = -1
+      if (par >= 0) showPar()
+    }
+  }
+  async function copy(button: HTMLElement, label: string, text: string) {
+    try { await navigator.clipboard.writeText(text); button.textContent = 'Copied' } catch { button.textContent = 'Copying was blocked' }
+    setTimeout(() => { button.textContent = label }, 1600)
+  }
+
   let note = '', caption = ''
   function showResult() {
     listed = ''
@@ -185,10 +246,7 @@ async function start() {
     note = ''
     $('note').textContent = caption
     $('over').onclick = startOver
-    $('copy').onclick = async () => {
-      try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'Copied' } catch { $('copy').textContent = 'Copy the address bar' }
-      setTimeout(() => { const b = document.getElementById('copy'); if (b) b.textContent = 'Copy link' }, 1600)
-    }
+    $('copy').onclick = () => copy($('copy'), 'Copy link', location.href)
     updateResult()
   }
   /** The people with the most differences between their two lives. */
@@ -276,7 +334,7 @@ async function start() {
     else if (e.pointerType !== 'mouse') hover(e.clientX, e.clientY)
   })
   $('play').onclick = () => { if (time >= HORIZON) time = Math.max(START, history.fork); setPlaying(!playing) }
-  scrub.oninput = () => { time = Number(scrub.value) }
+  scrub.oninput = () => { time = Math.max(rescue ? RESCUE_START : 0, Number(scrub.value)) }
   $('speed').innerHTML = SPEEDS.map(([label], i) => `<button data-i="${i}" aria-pressed="${i === speed}">${label}</button>`).join('')
   function setSpeed(i: number) {
     speed = i
@@ -325,7 +383,7 @@ async function start() {
     if (!change(shared.choice)) showTools('That link does not work in this version of the city.')
   }
   if (testing) {
-    Object.assign(window, { pw: { stage, engine, history, get time() { return time }, set time(t: number) { time = t }, pause: () => setPlaying(false) } })
+    Object.assign(window, { pw: { stage, engine, history, change, get time() { return time }, set time(t: number) { time = t }, pause: () => setPlaying(false) } })
   }
   requestAnimationFrame(frame)
 }
