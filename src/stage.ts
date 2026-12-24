@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { CityView, CORAL, cellX, cellZ, uniforms } from './city'
+import { CityView, EMBER, cellX, cellZ, uniforms } from './city'
 import { ShadePass } from './shade'
 import { CELLS, DAY, P, PEOPLE, PERSON, WIDTH, type World } from './engine'
 
@@ -14,23 +14,23 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type Light = { at: number; high: string; low: string; sun: string; power: number; fill: number; night: number }
 const HOURS: Light[] = [
-  { at: 0, high: '#0a0f2c', low: '#26336b', sun: '#8aa0ff', power: 0.9, fill: 0.7, night: 1 },
-  { at: 5, high: '#141b45', low: '#4a4a8c', sun: '#a0a8ff', power: 0.9, fill: 0.75, night: 0.95 },
-  { at: 7, high: '#86a9e0', low: '#ffd3b8', sun: '#ffc08a', power: 2.6, fill: 1.5, night: 0.15 },
-  { at: 9.5, high: '#7fc0ec', low: '#e6f5f7', sun: '#fff0d8', power: 3.1, fill: 1.9, night: 0 },
-  { at: 16, high: '#7dbbe8', low: '#eef4ee', sun: '#ffeccb', power: 3.1, fill: 1.8, night: 0 },
-  { at: 18.5, high: '#6f77c4', low: '#ffb08f', sun: '#ffa468', power: 2.5, fill: 1.4, night: 0.35 },
-  { at: 20, high: '#2b2f6e', low: '#a06a9c', sun: '#a99cf0', power: 1.2, fill: 0.9, night: 0.9 },
-  { at: 21.5, high: '#10163c', low: '#333c7a', sun: '#8d9cff', power: 0.95, fill: 0.7, night: 1 },
-  { at: 24, high: '#0a0f2c', low: '#26336b', sun: '#8aa0ff', power: 0.9, fill: 0.7, night: 1 },
+  { at: 0, high: '#050609', low: '#12151d', sun: '#8fa3cc', power: 0.42, fill: 0.2, night: 1 },
+  { at: 5, high: '#0a0c12', low: '#1f232e', sun: '#9fb0d6', power: 0.45, fill: 0.26, night: 0.95 },
+  { at: 7, high: '#8f97a5', low: '#d9c7bb', sun: '#ffd9ba', power: 2.2, fill: 0.95, night: 0.12 },
+  { at: 9.5, high: '#b9bfc8', low: '#e4e2de', sun: '#fff3e2', power: 3.3, fill: 1.2, night: 0 },
+  { at: 16, high: '#b6bcc6', low: '#e6e2dc', sun: '#fff0da', power: 3.3, fill: 1.15, night: 0 },
+  { at: 18.5, high: '#6d7180', low: '#cfa690', sun: '#ffc096', power: 2.0, fill: 0.75, night: 0.35 },
+  { at: 20, high: '#15171f', low: '#4a4350', sun: '#a9a8c8', power: 0.6, fill: 0.34, night: 0.92 },
+  { at: 21.5, high: '#07080c', low: '#181b25', sun: '#93a5cc', power: 0.42, fill: 0.22, night: 1 },
+  { at: 24, high: '#050609', low: '#12151d', sun: '#8fa3cc', power: 0.42, fill: 0.2, night: 1 },
 ]
 /** The camera looks along the diagonal, so each city is a diamond and two of them sit side by side. */
 const DIAGONAL = Math.SQRT1_2
-const VIEW = { theta: Math.PI / 4, phi: 0.96 }
+const VIEW = { theta: Math.PI / 4, phi: 1.05 }
 
 export class Stage {
-  readonly original = new CityView('#ffffff')
-  readonly changed = new CityView('#ff4a2b')
+  readonly original = new CityView(false)
+  readonly changed = new CityView(true)
   /** Four colours from the bottom of the sky to the top, blended by the graphics card so there are no bands. */
   private sky = new THREE.DataTexture(new Uint16Array(16), 1, 4, THREE.RGBAFormat, THREE.HalfFloatType)
   private skyDrawn = -1
@@ -45,7 +45,7 @@ export class Stage {
   private camera = new THREE.PerspectiveCamera(15, 1, 5, 1400)
   private controls: OrbitControls
   private sun = new THREE.DirectionalLight('#fff', 3)
-  private fill = new THREE.HemisphereLight('#fff', '#8b8f7a', 1.4)
+  private fill = new THREE.HemisphereLight('#fff', '#a9a6a2', 1.4)
   private threads: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private size = new THREE.Vector2(1, 1)
   private swing = 0
@@ -65,13 +65,13 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
-    this.renderer.toneMapping = THREE.NeutralToneMapping
-    this.renderer.toneMappingExposure = 1.14
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.3
     this.sky.minFilter = this.sky.magFilter = THREE.LinearFilter
     this.scene.background = this.sky
     // Something for the model to stand on: only its shadow shows.
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#1c2a55', opacity: 0.2 }))
-    floor.position.y = -1.75
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#15171c', opacity: 0.24 }))
+    floor.position.y = -1
     floor.receiveShadow = true
     this.scene.add(floor)
     this.scene.add(this.fill, this.sun, this.sun.target, this.original.group, this.changed.group)
@@ -96,7 +96,7 @@ export class Stage {
     }
     this.threads = new THREE.Mesh(strip, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: uniforms.time, uColor: { value: CORAL }, uNight: uniforms.night, uCrowd: { value: 1 }, uSize: { value: this.size } },
+      uniforms: { uTime: uniforms.time, uColor: { value: EMBER }, uNight: uniforms.night, uCrowd: { value: 1 }, uSize: { value: this.size } },
       vertexShader: `attribute vec3 from; attribute vec3 to; attribute vec3 look; uniform vec2 uSize;
         varying float vT; varying float vSide; varying vec3 vLook;
         vec4 arc(float t) { vec3 p = mix(from, to, t); p.y += sin(t * 3.14159) * look.y; return projectionMatrix * viewMatrix * vec4(p, 1.); }
@@ -104,7 +104,7 @@ export class Stage {
           vT = position.x; vSide = position.y; vLook = look;
           vec4 here = arc(vT), next = arc(vT + .02);
           vec2 way = normalize((next.xy / next.w - here.xy / here.w) * uSize + 1e-5);
-          here.xy += vec2(-way.y, way.x) * position.y * mix(.8, 1.7, look.z) * clamp(uSize.x / 1000., .45, 1.) / uSize * here.w * 2.;
+          here.xy += vec2(-way.y, way.x) * position.y * mix(.55, .95, look.z) * clamp(uSize.x / 1000., .45, 1.) / uSize * here.w * 2.;
           gl_Position = here;
         }`,
       fragmentShader: `uniform float uTime; uniform float uNight; uniform vec3 uColor; uniform float uCrowd; varying float vT; varying float vSide; varying vec3 vLook;
@@ -112,7 +112,7 @@ export class Stage {
           float soft = 1. - abs(vSide); soft = mix(soft, smoothstep(0., .5, soft), .6);
           float p = fract(vT - uTime * (.12 + vLook.z * .14) - vLook.x * .618);
           float spark = smoothstep(.8, 1., p) * vLook.z;
-          vec3 c = mix(uColor, vec3(1., .82, .5), spark * .85) * (1. + uNight * .9);
+          vec3 c = mix(uColor, vec3(1., .9, .78), spark * .9) * (1. + uNight * .9);
           gl_FragColor = vec4(c, soft * smoothstep(0., .08, vT) * smoothstep(1., .92, vT) * (mix(.22, .75, vLook.z) * uCrowd + spark * .5));
         }`,
     }))
@@ -120,7 +120,7 @@ export class Stage {
     // Drawn after the shading passes, which would not understand the bent geometry.
     this.overlay.add(this.threads)
 
-    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) }))
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) }))
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     this.shade = new ShadePass(this.camera)
     this.composer.addPass(this.shade)
@@ -128,7 +128,7 @@ export class Stage {
     lines.clear = false
     lines.clearDepth = true
     this.composer.addPass(lines)
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0, 0.5, 0.75)
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0, 0.4, 0.8)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
 
@@ -147,6 +147,7 @@ export class Stage {
     const w = innerWidth, h = innerHeight
     this.renderer.setSize(w, h, false)
     this.size.set(w, h)
+    uniforms.size.value.set(w, h)
     // Small screens and slow machines get the same city without the costly soft shading.
     this.plain ||= w <= 720
     this.shade.enabled = !this.plain
@@ -155,7 +156,7 @@ export class Stage {
     this.camera.aspect = w / h
     this.wide = w > h
     // Centre the city in the space the panel and the timeline leave free.
-    const left = w > 720 && !this.bare ? 336 : 0, bottom = this.bare ? h * 0.04 : w > 720 ? 92 : 114, top = this.bare ? h * 0.14 : w > 720 ? 0 : h * 0.4
+    const left = w > 720 && !this.bare ? 330 : 0, bottom = this.bare ? h * 0.04 : w > 720 ? 92 : 114, top = this.bare ? h * 0.14 : w > 720 ? 0 : h * 0.4
     this.free = { w: w - left, h: h - bottom - top }
     this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h)
     this.camera.updateProjectionMatrix()
@@ -169,7 +170,7 @@ export class Stage {
     const single = reach(57, 40)
     const both = this.wide ? reach(110, 44) : reach(60, 88)
     const want = split ? both : single
-    this.controls.minDistance = 16
+    this.controls.minDistance = 12
     this.controls.maxDistance = both * 1.5
     if (Math.abs(this.zoom - want) < 0.05) return
     // Ease towards the framing that fits, keeping whatever zoom the viewer chose.
@@ -214,7 +215,7 @@ export class Stage {
     if (this.near < 0.99) {
       this.near += (1 - this.near) * k
       const arm = this.camera.position.clone().sub(this.controls.target)
-      arm.multiplyScalar(1 + ((44 - arm.length()) / arm.length()) * k)
+      arm.multiplyScalar(1 + ((34 - arm.length()) / arm.length()) * k)
       this.camera.position.copy(this.controls.target).add(arm)
     }
   }
@@ -255,7 +256,7 @@ export class Stage {
     this.fill.intensity = a.fill + (b.fill - a.fill) * k
     uniforms.night.value = a.night + (b.night - a.night) * k
     const angle = hour > 5.5 && hour < 20 ? ((hour - 5.5) / 14.5) * Math.PI : Math.PI * 0.35
-    this.sun.position.set(Math.cos(angle) * 80, 34 + Math.sin(angle) * 60, 30)
+    this.sun.position.set(Math.cos(angle) * 90, 26 + Math.sin(angle) * 44, 24)
   }
 
   draw(a: World, b: World | null, marks: Int32Array | null, tick: number, part: number, dt: number, focus: number) {
@@ -289,7 +290,7 @@ export class Stage {
       this.fit(b !== null, dt)
     }
     this.controls.update(dt)
-    this.bloom.strength = uniforms.night.value * 0.42
+    this.bloom.strength = uniforms.night.value * 0.2
     this.bloom.enabled = uniforms.night.value > 0.05
     this.composer.render(dt)
     // Two seconds of stutter means this machine would rather have speed than soft shading.
@@ -325,10 +326,10 @@ export class Stage {
   }
 
   /** What is under the pointer: which city, which cell, and a person if one is close. */
-  pick(clientX: number, clientY: number, a: World, b: World | null): { cell: number; person: number; changed: boolean } | null {
+  pick(clientX: number, clientY: number, a: World, b: World | null, reach = 16): { cell: number; person: number; changed: boolean } | null {
     this.ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.camera)
     const v = new THREE.Vector3()
-    let person = -1, changed = false, best = 20
+    let person = -1, changed = false, best = reach
     for (const [view, world] of [[this.original, a], [this.changed, b]] as const) {
       if (!world) continue
       for (let i = 0; i < PEOPLE; i++) {
@@ -342,7 +343,7 @@ export class Stage {
     const hits = [this.original, ...(b ? [this.changed] : [])].flatMap((view) => this.ray.intersectObject(view.bodies).slice(0, 1).map((hit) => ({ view, hit })))
     const near = hits.sort((x, y) => x.hit.distance - y.hit.distance)[0]
     if (near) {
-      cell = near.hit.instanceId!
+      cell = CityView.cellOf(near.hit.instanceId!)
       if (person < 0) changed = near.view === this.changed
     } else if (this.ray.ray.intersectPlane(this.ground, v)) {
       for (const view of b ? [this.original, this.changed] : [this.original]) {
@@ -368,6 +369,11 @@ export class Stage {
   }
 
   /** Screen position of a cell in the original city, for tests and labels. */
+  /** Where a person in the original city is on the screen. */
+  where(person: number) {
+    const v = new THREE.Vector3().fromArray(this.original.spots, person * 3).add(this.original.group.position).project(this.camera)
+    return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }
+  }
   project(cell: number) {
     const v = new THREE.Vector3(cellX(Math.min(cell, CELLS - 1)), this.original.height(cell) / 2, cellZ(cell)).add(this.original.group.position).project(this.camera)
     return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }

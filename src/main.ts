@@ -1,11 +1,13 @@
-import '@fontsource-variable/familjen-grotesk'
+import '@fontsource-variable/geist'
 import './style.css'
 import { findButterfly } from './butterfly'
 import { canRecord, Clip, clipTime, LENGTH } from './clip'
-import { C, CELLS, DAY, Do, Engine, HORIZON, Kind, PEOPLE, TILE, type Choice, type Difference } from './engine'
+import { C, CELLS, DAY, Do, Engine, HORIZON, Kind, P, PEOPLE, PERSON, TILE, type Choice, type Difference } from './engine'
 import { History } from './history'
 import { addTry, prettyDate, record, RESCUE_START, rescueSeed, today, validDate } from './rescue'
+import { uniforms } from './city'
 import { Stage } from './stage'
+import { Tour, tourSeen } from './tour'
 import { clockOf, dayOf, describeChoice, describePerson, firstKinds, fluChain, lifeOf, nameOf, placeOf, twists } from './story'
 
 const $ = <E extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as E
@@ -135,13 +137,13 @@ async function start() {
     }
   }
 
-  function showTools(message = 'Stop the city at any moment, change one thing, and watch both futures. Click anyone to follow them.') {
+  function showTools(message = 'This city has 420 people. Hold one of them up for ten minutes and the city splits in two: one where it happened, one where it didn’t.') {
     listed = ''
     const tools = TOOLS.map((t) => `<li><button data-kind="${t.kind}" aria-pressed="${t.kind === tool}">${t.kind === tool ? `${t.hint}…` : t.label}</button></li>`).join('')
     const wire = () => panel.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => { b.onclick = () => setTool(Number(b.dataset.kind)) })
     if (rescue) {
       const { best, tries } = record(rescue)
-      panel.innerHTML = `<h1>Rescue for ${prettyDate(rescue)}</h1><p><strong>${history.ending(C.infected).original} of the ${PEOPLE} people here will catch the flu.</strong> You can change one thing. Green faces have it already.</p>
+      panel.innerHTML = `<h1>Rescue for ${prettyDate(rescue)}</h1><p><strong>${history.ending(C.infected).original} of the ${PEOPLE} people here will catch the flu.</strong> You can change one thing. The people in green have it already.</p>
         ${tries ? `<p>Your best so far: ${best} saved, after ${tries} ${tries === 1 ? 'try' : 'tries'}.</p>` : ''}
         <ul class="tools">${tools}<li><button id="leave">Leave the rescue</button></li></ul>`
       $('leave').onclick = () => { location.href = location.pathname }
@@ -149,10 +151,11 @@ async function start() {
       return
     }
     panel.innerHTML = `<h1>Parallel Worlds</h1><p id="message"></p>
-      <button class="big" id="find">Find the butterfly<small>Try holding up each of the ${PEOPLE} people here</small></button>
-      <ul class="tools">
-      <li><button id="daily">Today’s rescue: stop an outbreak</button></li>${tools}
+      <button class="big" id="find">Find who matters most<small>Tries all ${PEOPLE} people, then shows you both futures</small></button>
+      <details ${tool || opened ? 'open' : ''}><summary>Change something yourself</summary><ul class="tools">${tools}</ul></details>
+      <ul class="tools plain"><li><button id="daily">Today’s rescue: stop an outbreak</button></li>
       <li><button id="another">Visit another city</button></li></ul>`
+    panel.querySelector('details')!.ontoggle = (e) => { opened = (e.target as HTMLDetailsElement).open }
     $('daily').onclick = () => { location.href = `${location.pathname}?rescue=${today()}` }
     $('another').onclick = () => { location.href = `${location.pathname}?city=${1 + Math.floor(Math.random() * 99999)}` }
     $('message').textContent = message
@@ -168,7 +171,7 @@ async function start() {
     canvas.classList.remove('aiming')
     setPlaying(false)
     search = new AbortController()
-    panel.innerHTML = `<h1>Looking for the butterfly</h1><p>Living out one future for each person, with that person held up for ten minutes.</p>
+    panel.innerHTML = `<h1>Trying everyone</h1><p>Living out one future for each person, with that person held up for ten minutes.</p>
       <progress max="${PEOPLE}" value="0"></progress><p id="found">No change yet.</p><div class="row"><button id="stop">Stop</button></div>`
     $('stop').onclick = () => search?.abort()
     const bar = panel.querySelector('progress')!
@@ -193,6 +196,39 @@ async function start() {
     }
     search = null
   }
+
+  let tour: Tour | null = null
+  /** The tour always tells the same story, so every step is known to work. */
+  function startTour() {
+    if (rescue || history.seed !== CITY) { location.href = `${location.pathname}?tour`; return }
+    search?.abort()
+    if (history.choice) startOver()
+    unfollow()
+    if (tool) setTool(tool)
+    time = TOUR.tick
+    drawn = -1
+    setSpeed(0)
+    setPlaying(false)
+    showTools()
+    focus = TOUR.person
+    stage.follow(TOUR.person, false)
+    const name = nameOf(TOUR.person), first = name.split(' ')[0]
+    tour = new Tour([
+      { text: `This is ${name}, walking to work. Click ${first}.`, spot: () => ({ ...stage.where(TOUR.person), r: 44 }), onSpot: () => follow(TOUR.person, false), done: () => followed === TOUR.person },
+      { text: `You can change one small thing. Click “Hold up 10 min” to make ${first} ten minutes late.`, target: '[data-act=hold]', done: () => history.choice !== null },
+      { enter: () => setPlaying(false), text: `Now there are two cities. On the first, ${first} was on time. On the second, ${first} was late. Click “Fast” to let two weeks go by.`, target: '#speed [data-i="2"]', done: () => speed === 2 },
+      { enter: () => setPlaying(true), text: 'Watch this number. Each orange line is one person whose life is now different.', target: '.count', watch: true, button: 'Skip to the end', onButton: () => { time = HORIZON }, done: () => time >= HORIZON },
+      { text: () => `${diff.lives} lives changed, all because of ten minutes. Click this name to see what happened to them.`, target: '[data-person]', done: () => followed >= 0 },
+      { text: 'The same person in both cities, side by side. Orange means it turned out differently.', target: '#life', button: 'Next' },
+      { enter: () => { startOver(); setSpeed(0); setPlaying(true) }, text: 'Your turn. Click anyone in the street, or click this to find the person who changes the most. Drag to turn the city, and scroll or pinch to zoom.', target: '#find', button: 'Start playing', done: () => search !== null },
+    ], (skipped) => {
+      tour = null
+      if (!skipped) return
+      if (history.choice) back()
+      else { unfollow(); focus = -1; showTools(); setPlaying(true) }
+    })
+  }
+  $('help').onclick = startTour
 
   let clip: Clip | null = null, clipAt = 0, resume = 0
   /** Plays the split from the start with the panels hidden, and saves it as a video. */
@@ -268,7 +304,7 @@ async function start() {
     setTimeout(() => { button.textContent = label }, 1600)
   }
 
-  let note = '', caption = ''
+  let note = '', caption = '', opened = false
   function showResult() {
     listed = ''
     panel.innerHTML = `<h1 id="what"></h1><p id="note"></p><div class="count"><b id="lives">0</b> <span id="lives-word"></span></div>
@@ -323,14 +359,14 @@ async function start() {
   function drawGraph() {
     const x = (t: number) => (t / HORIZON) * 1000
     let days = ''
-    for (let d = 1; d < 14; d++) days += `<path d="M${x(d * DAY)} 36v4" stroke="#b8bdd2" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+    for (let d = 1; d < 14; d++) days += `<path d="M${x(d * DAY)} 36v4" stroke="currentColor" opacity=".35" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     let area = ''
     if (history.series.length) {
       const top = Math.max(12, ...history.series.map((s) => s.diff.lives))
       const points = history.series.map((s) => `${x(s.tick).toFixed(1)} ${(36 - (s.diff.lives / top) * 34).toFixed(1)}`)
-      area = `<path d="M${x(history.fork)} 36L${points.join('L')}L1000 36z" fill="#ff4a2b" opacity=".28"/><path d="M${points.join('L')}" fill="none" stroke="#ff4a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>`
+      area = `<path d="M${x(history.fork)} 36L${points.join('L')}L1000 36z" fill="#ff5a1f" opacity=".28"/><path d="M${points.join('L')}" fill="none" stroke="#ff5a1f" stroke-width="2" vector-effect="non-scaling-stroke"/>`
     }
-    graph.innerHTML = `${days}<path d="M0 36H1000" stroke="#1c2040" stroke-width="2" vector-effect="non-scaling-stroke"/>${area}`
+    graph.innerHTML = `${days}<path d="M0 36H1000" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke"/>${area}`
   }
 
   const usable = (hit: { cell: number; person: number } | null): Choice | null => {
@@ -344,7 +380,7 @@ async function start() {
   function hover(x: number, y: number) {
     const hit = stage.pick(x, y, engine.a, history.split(Math.floor(time)) ? engine.b : null)
     const aim = tool ? usable(hit) : null
-    if (!hit || (tool && !aim) || (!tool && hit.person < 0)) { tip.hidden = true; if (tool) focus = -1; return }
+    if (!hit || (tool && !aim) || (!tool && (hit.person < 0 || !outside(hit)))) { tip.hidden = true; if (tool) focus = -1; return }
     const person = tool === 0 || tool === Do.delay || tool === Do.stayHome
     tip.innerHTML = '<b></b><span></span>'
     tip.children[0].textContent = person ? nameOf(hit.person) : tool === Do.bridge ? 'Shut this bridge' : placeOf(hit.cell, engine.a.tiles[hit.cell * TILE])
@@ -355,8 +391,9 @@ async function start() {
     tip.style.top = `${Math.max(8, y - 54)}px`
   }
 
+  const outside = (hit: { person: number; changed: boolean }) => (hit.changed ? engine.b : engine.a).people[hit.person * PERSON + P.inside] === 0
   let down: { x: number; y: number } | null = null
-  canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; tip.hidden = true })
+  canvas.addEventListener('pointerdown', (e) => { getSelection()?.removeAllRanges(); down = { x: e.clientX, y: e.clientY }; tip.hidden = true })
   canvas.addEventListener('pointermove', (e) => { if (!e.buttons && !search) hover(e.clientX, e.clientY) })
   canvas.addEventListener('pointerleave', () => { tip.hidden = true })
   canvas.addEventListener('pointerup', (e) => {
@@ -366,7 +403,7 @@ async function start() {
     const hit = stage.pick(e.clientX, e.clientY, engine.a, history.split(Math.floor(time)) ? engine.b : null)
     const choice = tool ? usable(hit) : null
     if (choice) change(choice)
-    else if (!tool && hit && hit.person >= 0) follow(hit.person, hit.changed)
+    else if (!tool && hit && hit.person >= 0 && outside(hit)) follow(hit.person, hit.changed)
     else if (e.pointerType !== 'mouse') hover(e.clientX, e.clientY)
   })
   $('play').onclick = () => { if (time >= HORIZON) time = Math.max(START, history.fork); setPlaying(!playing) }
@@ -382,6 +419,7 @@ async function start() {
   }
   window.addEventListener('keydown', (e) => {
     if (clip) { if (e.key === 'Escape') $('rec').click(); return }
+    if (tour) { if (e.key === 'Escape') tour.end(true); return }
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); $('play').click() }
     if (e.key === 'Escape') { if (tool) setTool(tool); else if (followed >= 0) back() }
   })
@@ -408,11 +446,13 @@ async function start() {
       $('day').textContent = dayOf(tick)
       updateResult()
     }
+    document.body.classList.toggle('night', uniforms.night.value > 0.3)
     stage.draw(engine.a, split ? engine.b : null, split ? engine.marks : null, tick, time - tick, dt, focus)
     for (const [id, view] of [['tag-a', stage.original], ['tag-b', stage.changed]] as const) {
       $(id).hidden = !split
       if (split) { const p = stage.above(view); $(id).style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 0)` }
     }
+    tour?.frame()
     if (clip) {
       clip.frame({ title: describeChoice(history.choice!, kinds), when: `${dayOf(tick)}, ${clockOf(tick)}`, count: String(diff.lives), label: diff.lives === 1 ? 'life is different' : 'lives are different' })
       if (clipAt >= LENGTH) void saveClip(clip)
@@ -430,10 +470,15 @@ async function start() {
   if (testing) {
     Object.assign(window, { pw: { stage, engine, history, change, get time() { return time }, set time(t: number) { time = t }, pause: () => setPlaying(false) } })
   }
+  // New players get the tour, unless a link brought them to something in particular.
+  const query = new URLSearchParams(location.search)
+  if (query.has('tour') || (!tourSeen() && !shared && !location.search)) startTour()
   requestAnimationFrame(frame)
 }
 
 const CITY = 2
+/** Ten minutes that change 278 lives. */
+const TOUR = { tick: 982, person: 210 }
 const city = () => Number(/^\d{1,6}$/.exec(new URLSearchParams(location.search).get('city') ?? '')?.[0] ?? CITY)
 
 /** #seed-tick-kind-target */

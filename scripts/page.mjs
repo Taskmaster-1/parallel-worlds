@@ -40,6 +40,7 @@ const checks = {
   async 'shutting a bridge by clicking it splits the world'() {
     const page = await open('?test')
     await at(page, 980)
+    await page.getByText('Change something yourself').click()
     await page.getByRole('button', { name: 'Shut a bridge' }).click()
     // The camera may still be turning, so aim again until the click lands.
     for (let i = 0; i < 8 && !(await page.locator('#lives').count()); i++) {
@@ -89,10 +90,64 @@ const checks = {
     await page.getByRole('button', { name: 'Save video' }).waitFor()
     return page
   },
+  async 'dragging selects no text and changes nothing, and nor does clicking a building'() {
+    const page = await open('?test')
+    await at(page, 720 * 2 + 30) // The middle of the night, so everyone is indoors.
+    const before = await page.locator('#panel').innerText()
+    await page.mouse.move(60, 60)
+    await page.mouse.down()
+    await page.mouse.move(800, 300, { steps: 5 })
+    await page.mouse.up()
+    for (const [x, y] of [[600, 250], [700, 300], [760, 340]]) await page.mouse.click(x, y)
+    assert.equal(await page.evaluate(() => getSelection().toString()), '')
+    assert.equal(await page.locator('#panel').innerText(), before)
+    return page
+  },
+  async 'the tour can be played by clicking only what it lights up'() {
+    for (const size of [wide, { width: 390, height: 844 }]) {
+      const page = await open('?test&tour', size)
+      const says = (text) => page.locator('#coach p').filter({ hasText: text }).waitFor({ timeout: 30000 })
+      // The camera may still be flying in, so aim again until the click lands.
+      const clickLit = async () => {
+        const step = await page.locator('#coach small').innerText()
+        for (let i = 0; i < 8; i++) {
+          await page.waitForTimeout(300)
+          const r = await page.locator('#ring').boundingBox()
+          const card = await page.locator('#coach').boundingBox()
+          assert.ok(card.x >= 0 && card.y >= 0 && card.x + card.width <= size.width && card.y + card.height <= size.height, 'the card stays on screen')
+          await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+          const moved = await page.waitForFunction((old) => document.querySelector('#coach small').textContent !== old, step, { timeout: 5000 }).catch(() => null)
+          if (moved) return
+        }
+        assert.fail(`clicking the lit thing did nothing on step ${step}`)
+      }
+      await says('walking to work')
+      await page.mouse.click(size.width / 2, size.height - 20) // Anything else does nothing.
+      await says('walking to work')
+      await clickLit()
+      await says('Hold up 10 min')
+      await clickLit()
+      await says('two cities')
+      await clickLit()
+      await says('Watch this number')
+      await page.getByRole('button', { name: 'Skip to the end' }).click()
+      await says('278 lives changed')
+      await clickLit()
+      await says('side by side')
+      await page.getByRole('button', { name: 'Next', exact: true }).click()
+      await says('Your turn')
+      await page.getByRole('button', { name: 'Start playing' }).click()
+      assert.equal(await page.locator('#coach').count(), 0)
+      assert.equal(await page.locator('#find').isVisible(), true)
+      assert.deepEqual(page.errors, [])
+      if (size === wide) await page.close()
+      else return page
+    }
+  },
   async 'the search finds a butterfly'() {
     const page = await open('?test')
     await at(page, 982)
-    await page.getByRole('button', { name: /Find the butterfly/ }).click()
+    await page.getByRole('button', { name: /Find who matters most/ }).click()
     await page.getByRole('heading', { name: 'was held up for ten minutes.' }).waitFor({ timeout: 90000 })
     assert.match(await page.locator('#note').innerText(), /of the 420 people/)
     return page
@@ -117,7 +172,12 @@ for (const [name, check] of Object.entries(checks)) {
     assert.deepEqual(page.errors, [])
     await page.close()
     console.log(`ok: ${name}`)
-  } catch (e) { failed++; console.error(`FAILED: ${name}\n${e.stack}`) }
+  } catch (e) {
+    failed++
+    console.error(`FAILED: ${name}\n${e.stack}`)
+    // A page left open keeps drawing, and starves the checks after it.
+    for (const context of browser.contexts()) await context.close()
+  }
 }
 await browser.close()
 await server.close()

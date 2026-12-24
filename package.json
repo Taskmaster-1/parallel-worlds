@@ -13,7 +13,7 @@
     "test:page": "node scripts/page.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/familjen-grotesk": "^5.3.1",
+    "@fontsource-variable/geist": "^5.3.1",
     "three": "^0.188.0"
   },
   "devDependencies": {
