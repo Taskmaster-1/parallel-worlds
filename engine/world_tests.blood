@@ -1,0 +1,150 @@
+namespace world
+
+struct World { c: Clock, tiles: Vec<Tile>, people: Vec<Person>, events: Vec<Event>, dist: Vec<u16> }
+
+fn World.new(seed: i32) -> World {
+    let w = World {
+        c: no_clock()
+        tiles: Vec.filled<Tile>(at(CELLS), no_tile())
+        people: Vec.filled<Person>(at(PEOPLE), no_person())
+        events: Vec.filled<Event>(at(MAX_EVENTS), Event { tick: 0, kind: 0, a: 0, b: 0 })
+        dist: Vec.filled<u16>(at(MAX_ROADS * MAX_ROADS), 0)
+    }
+    build_city(mut w.c, mut w.tiles, mut w.people, seed)
+    w.repath()
+    w
+}
+
+fn World.repath(mut w: World) {
+    let queue = Vec.filled<i32>(at(CELLS), 0)
+    build_paths(w.tiles, mut w.dist, mut queue)
+}
+
+fn World.run(mut w: World, ticks: i32) {
+    for _ in 0..ticks { step(mut w.c, mut w.tiles, mut w.people, mut w.events, w.dist) }
+}
+
+fn World.choose(mut w: World, kind: i32, target: i32, amount: i32) -> bool {
+    choose(mut w.c, mut w.tiles, mut w.people, mut w.events, kind, target, amount)
+}
+
+fn World.same(a: World, b: World) -> bool {
+    a.c == b.c && a.tiles == b.tiles && a.people == b.people
+}
+
+fn lives_changed(a: World, b: World) -> i32 {
+    let marks = Vec.filled<i32>(at(PEOPLE), 0)
+    let d = Diff { displaced: 0, lives: 0, places: 0 }
+    compare(a.tiles, a.people, b.tiles, b.people, mut marks, mut d)
+    d.lives
+}
+
+test "the same city always has the same future" (seed: u64) {
+    let a = World.new(seed.to_i32())
+    let b = World.new(seed.to_i32())
+    a.run(DAY * 3)
+    b.run(DAY * 3)
+    assert a.same(b)
+}
+
+test "rewinding and replaying gives the same future" (seed: u64) {
+    let a = World.new(seed.to_i32())
+    a.run(DAY)
+    let b = a.clone()
+    a.run(DAY * 2)
+    b.run(300)
+    b.run(DAY * 2 - 300)
+    assert a.same(b)
+}
+
+test "a delay that nobody could feel changes nothing" {
+    // Someone asleep at midnight is held for ten minutes and wakes up hours later.
+    let a = World.new(3)
+    a.run(DAY)
+    let b = a.clone()
+    assert b.choose(DO_DELAY, 5, 5)
+    a.run(DAY * 3)
+    b.run(DAY * 3)
+    assert a.people == b.people
+    assert a.tiles == b.tiles
+}
+
+test "shutting a bridge sends people another way" {
+    let a = World.new(1)
+    a.run(150)
+    let b = a.clone()
+    assert b.choose(DO_BRIDGE, 17 * WIDTH + 19, 0)
+    b.repath()
+    a.run(DAY * 5)
+    b.run(DAY * 5)
+    assert b.tiles[at(17 * WIDTH + 19)].feet == 0
+    assert a.tiles[at(17 * WIDTH + 19)].feet > 0
+    assert lives_changed(a, b) > 0
+}
+
+test "people are always on a road or inside a building" (seed: u64) {
+    let w = World.new(seed.to_i32() + 50)
+    for _ in 0..DAY * 2 / 30 {
+        w.run(30)
+        for p in w.people {
+            let kind = w.tiles[at(p.cell)].kind
+            if p.inside == 1 { assert w.tiles[at(p.cell)].door >= 0 } else { assert kind == ROAD || kind == BRIDGE }
+        }
+    }
+}
+
+test "best friends are mutual" (seed: u64) {
+    let w = World.new(seed.to_i32())
+    w.run(DAY * 4)
+    let pairs: i32 = 0
+    for i in 0..PEOPLE {
+        let f = w.people[at(i)].friend
+        if f >= 0 {
+            assert w.people[at(f)].friend == i
+            pairs += 1
+        }
+    }
+    assert pairs == w.c.friends * 2
+}
+
+test "impossible choices are refused" {
+    let w = World.new(1)
+    assert !w.choose(DO_DELAY, PEOPLE, 5)
+    assert !w.choose(DO_BRIDGE, 0, 0)
+    assert !w.choose(DO_FIRE, 17 * WIDTH + 19, 0)
+    assert !w.choose(99, 0, 0)
+}
+
+test "nobody is listed in a place they have left" (seed: u64) {
+    let w = World.new(seed.to_i32())
+    let listed: i32 = 0
+    for _ in 0..12 {
+        w.run(61)
+        gather(mut w.c, mut w.tiles, mut w.people, mut w.events)
+        for cell in 0..CELLS {
+            let i = w.tiles[at(cell)].first
+            if i >= 0 {
+                assert w.people[at(i)].cell == cell
+                listed += 1
+            }
+        }
+    }
+    assert listed > 0
+}
+
+test "an unnoticed fire destroys a building, and a noticed one does not" {
+    let w = World.new(1)
+    w.run(DAY + 20)
+    let empty: i32 = -1
+    let occupied: i32 = -1
+    for cell in 0..CELLS {
+        let t = w.tiles[at(cell)]
+        if t.kind == OFFICE && t.first < 0 { empty = cell }
+        if t.kind == HOME && t.first >= 0 { occupied = cell }
+    }
+    assert w.choose(DO_FIRE, empty, 0)
+    assert w.choose(DO_FIRE, occupied, 0)
+    w.run(100)
+    assert w.tiles[at(empty)].kind == RUBBLE
+    assert w.tiles[at(occupied)].kind == HOME
+}

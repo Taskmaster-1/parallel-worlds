@@ -1,0 +1,143 @@
+namespace world
+
+/// The city is a square of WIDTH x WIDTH cells. A tick is two minutes.
+pub const WIDTH: i32 = 36
+pub const CELLS: i32 = 1296
+pub const PEOPLE: i32 = 420
+pub const DAY: i32 = 720
+pub const MAX_ROADS: i32 = 512
+pub const MAX_EVENTS: i32 = 4096
+pub const NOWHERE: i32 = 65535
+
+pub const GRASS: i32 = 0
+pub const ROAD: i32 = 1
+pub const WATER: i32 = 2
+pub const HOME: i32 = 3
+pub const OFFICE: i32 = 4
+pub const SHOP: i32 = 5
+pub const PARK: i32 = 6
+pub const STATION: i32 = 7
+pub const BRIDGE: i32 = 8
+pub const SHUT_BRIDGE: i32 = 9
+pub const LOT: i32 = 10
+pub const RUBBLE: i32 = 11
+pub const SHUT_SHOP: i32 = 12
+
+pub const EV_FIRE: i32 = 1
+pub const EV_SPOTTED: i32 = 2
+pub const EV_SAVED: i32 = 3
+pub const EV_BURNED: i32 = 4
+pub const EV_FRIENDS: i32 = 5
+pub const EV_FLU: i32 = 6
+pub const EV_SHOP_SHUT: i32 = 7
+pub const EV_SHOP_GREW: i32 = 8
+pub const EV_BUILT: i32 = 9
+pub const EV_MOVED: i32 = 10
+pub const EV_LOST_JOB: i32 = 11
+pub const EV_CHOICE: i32 = 12
+
+pub const DO_DELAY: i32 = 1
+pub const DO_STAY_HOME: i32 = 2
+pub const DO_BRIDGE: i32 = 3
+pub const DO_FIRE: i32 = 4
+pub const DO_PARK: i32 = 5
+
+/// Every field is an i32 so that JavaScript can read a whole city as one Int32Array.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Tile {
+    kind: i32
+    level: i32
+    money: i32
+    /// Ticks this building has been burning, or 0.
+    fire: i32
+    /// The tick the fire crew arrives, or 0 while nobody has noticed.
+    help: i32
+    /// Footfall on a road, halved every midnight.
+    feet: i32
+    /// Head of the list of people standing here. Rebuilt every tick.
+    first: i32
+    /// Index into the distance table, or -1.
+    road: i32
+    since: i32
+    /// The road cell a building opens onto, or -1.
+    door: i32
+}
+
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Person {
+    cell: i32
+    prev: i32
+    inside: i32
+    goal: i32
+    home: i32
+    work: i32
+    shop: i32
+    friend: i32
+    /// 0: never caught it. Above 0: the tick they caught it. -1: recovered.
+    flu: i32
+    mood: i32
+    wait: i32
+    since: i32
+    next: i32
+    /// The day they were told to stay at home, or -1.
+    skip: i32
+}
+
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Event { tick: i32, kind: i32, a: i32, b: i32 }
+
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Clock {
+    tick: i32
+    seed: i32
+    events: i32
+    burned: i32
+    shut: i32
+    built: i32
+    friends: i32
+    infected: i32
+    fires: i32
+    saved: i32
+}
+
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Diff {
+    /// People who are somewhere else right now.
+    displaced: i32
+    /// People whose home, job, shop, best friend or health history is different.
+    lives: i32
+    places: i32
+}
+
+pub fn no_tile() -> Tile {
+    Tile { kind: GRASS, level: 0, money: 0, fire: 0, help: 0, feet: 0, first: -1, road: -1, since: 0, door: -1 }
+}
+
+pub fn no_person() -> Person {
+    Person { cell: 0, prev: 0, inside: 1, goal: -1, home: 0, work: 0, shop: 0, friend: -1, flu: 0, mood: 50, wait: 0, since: 0, next: -1, skip: -1 }
+}
+
+pub fn no_clock() -> Clock {
+    Clock { tick: 0, seed: 0, events: 0, burned: 0, shut: 0, built: 0, friends: 0, infected: 0, fires: 0, saved: 0 }
+}
+
+pub fn at(i: i32) -> u64 { i.to_u64() }
+
+pub fn is_building(kind: i32) -> bool {
+    kind == HOME || kind == OFFICE || kind == SHOP || kind == SHUT_SHOP
+}
+
+/// The cell next to `cell` in direction 0..4, or -1 at the edge of the city.
+pub fn neighbour(cell: i32, dir: i32) -> i32 {
+    let x = cell % WIDTH
+    let y = cell / WIDTH
+    if dir == 0 { return if y > 0 { cell - WIDTH } else { -1 } }
+    if dir == 1 { return if x < WIDTH - 1 { cell + 1 } else { -1 } }
+    if dir == 2 { return if y < WIDTH - 1 { cell + WIDTH } else { -1 } }
+    if x > 0 { cell - 1 } else { -1 }
+}

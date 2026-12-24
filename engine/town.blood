@@ -1,0 +1,194 @@
+namespace world
+
+const SPREADS_AT: i32 = 40
+const SEEN_FROM_AFAR: i32 = 62
+const COLLAPSES_AT: i32 = 70
+
+pub fn ignite(mut c: Clock, mut tiles: [Tile], mut events: [Event], cell: i32) -> bool {
+    if !is_building(tiles[at(cell)].kind) || tiles[at(cell)].fire > 0 { return false }
+    tiles[at(cell)].fire = 1
+    tiles[at(cell)].help = 0
+    c.fires += 1
+    note(mut c, mut events, EV_FIRE, cell, -1)
+    true
+}
+
+/// How long the nearest crew needs to reach a door.
+fn crew_time(tiles: [Tile], dist: [u16], door: i32) -> i32 {
+    let best: i32 = NOWHERE
+    for cell in [13 * WIDTH + 8, 23 * WIDTH + 28] {
+        best = std.num.min(best, walk_length(tiles, dist, tiles[at(cell)].door, door))
+    }
+    8 + best / 2
+}
+
+fn collapse(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], cell: i32) {
+    let day = c.tick / DAY
+    let t = tiles[at(cell)]
+    tiles[at(cell)] = Tile { kind: RUBBLE, level: 0, money: 0, fire: 0, help: 0, since: day, ..t }
+    c.fires -= 1
+    c.burned += 1
+    note(mut c, mut events, EV_BURNED, cell, t.kind)
+    for i in 0..PEOPLE {
+        let p = people[at(i)]
+        let hurt = false
+        if p.home == cell {
+            p.home = pick_place(tiles, HOME, c.seed, i, 70 + day)
+            note(mut c, mut events, EV_MOVED, i, p.home)
+            hurt = true
+        }
+        if p.work == cell {
+            p.work = pick_place(tiles, OFFICE, c.seed, i, 90 + day)
+            note(mut c, mut events, EV_LOST_JOB, i, p.work)
+            hurt = true
+        }
+        if p.shop == cell { p.shop = pick_place(tiles, SHOP, c.seed, i, 110 + day) }
+        if hurt { p.mood = std.num.max(p.mood - 20, 0) }
+        if p.cell == cell && p.inside == 1 { p.goal = p.home }
+        people[at(i)] = p
+    }
+}
+
+fn burn(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], dist: [u16], cell: i32) {
+    tiles[at(cell)].fire += 1
+    let t = tiles[at(cell)]
+    if t.help == 0 {
+        // Someone inside, or walking past the door, raises the alarm.
+        let witness = if t.first >= 0 { t.first } else { tiles[at(t.door)].first }
+        if witness >= 0 || t.fire >= SEEN_FROM_AFAR {
+            tiles[at(cell)].help = c.tick + crew_time(tiles, dist, t.door)
+            note(mut c, mut events, EV_SPOTTED, cell, witness)
+        }
+    } else if c.tick >= t.help {
+        tiles[at(cell)].fire = 0
+        tiles[at(cell)].help = 0
+        c.fires -= 1
+        c.saved += 1
+        note(mut c, mut events, EV_SAVED, cell, -1)
+        return
+    }
+    if t.fire == SPREADS_AT {
+        for dir in 0i32..4 {
+            let n = neighbour(cell, dir)
+            if n >= 0 && tiles[at(n)].door >= 0 && roll(c.seed, cell, n, 51, 100) < 50 {
+                let _ = ignite(mut c, mut tiles, mut events, n)
+            }
+        }
+    }
+    if t.fire >= COLLAPSES_AT { collapse(mut c, mut tiles, mut people, mut events, cell) }
+}
+
+pub fn fires(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], dist: [u16]) {
+    let spark = roll(c.seed, c.tick, 0, 52, CELLS)
+    if roll(c.seed, c.tick, 0, 53, 260) == 0 { let _ = ignite(mut c, mut tiles, mut events, spark) }
+    if c.fires == 0 { return }
+    for cell in 0..CELLS {
+        if tiles[at(cell)].fire > 0 { burn(mut c, mut tiles, mut people, mut events, dist, cell) }
+    }
+}
+
+/// Rent is due, busy streets attract builders, and moods settle.
+pub fn midnight(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event]) {
+    let day = c.tick / DAY
+    for cell in 0..CELLS {
+        let t = tiles[at(cell)]
+        let r = roll(c.seed, cell, day, 61, 100)
+        if t.kind == SHOP {
+            t.money -= 2 + t.level
+            if t.money < 0 {
+                t = Tile { kind: SHUT_SHOP, money: 0, since: day, ..t }
+                c.shut += 1
+                note(mut c, mut events, EV_SHOP_SHUT, cell, -1)
+            } else if t.money > 30 && t.level < 6 {
+                t.level += 1
+                t.money -= 18
+                note(mut c, mut events, EV_SHOP_GREW, cell, t.level)
+            }
+        } else if t.kind == SHUT_SHOP && day - t.since >= 3 && r < 30 {
+            t = Tile { kind: SHOP, level: 1, money: 12, ..t }
+            note(mut c, mut events, EV_BUILT, cell, SHOP)
+        } else if t.kind == LOT && tiles[at(t.door)].feet > 90 && r < 35 {
+            t.kind = if r < 14 { HOME } else if r < 24 { SHOP } else { OFFICE }
+            t.level = 1 + roll(c.seed, cell, 0, 62, 3)
+            t.money = 12
+            c.built += 1
+            note(mut c, mut events, EV_BUILT, cell, t.kind)
+        } else if t.kind == RUBBLE && day - t.since >= 4 {
+            t.kind = LOT
+        }
+        tiles[at(cell)] = t
+    }
+    for cell in 0..CELLS { tiles[at(cell)].feet = tiles[at(cell)].feet / 2 }
+    for i in 0..PEOPLE {
+        let p = people[at(i)]
+        p.mood += (50 - p.mood) / 10
+        if p.friend >= 0 { p.mood = std.num.min(p.mood + 2, 100) }
+        people[at(i)] = p
+    }
+}
+
+pub fn step(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], dist: [u16]) {
+    c.tick += 1
+    live(mut c, mut tiles, mut people, mut events, dist)
+    fires(mut c, mut tiles, mut people, mut events, dist)
+    if c.tick % DAY == 0 { midnight(mut c, mut tiles, mut people, mut events) }
+}
+
+/// The one thing you change. Returns false if it makes no sense here. Rebuild the paths after a bridge.
+pub fn choose(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], kind: i32, target: i32, amount: i32) -> bool {
+    let done = false
+    if kind == DO_DELAY && target >= 0 && target < PEOPLE && amount > 0 {
+        people[at(target)].wait += amount
+        done = true
+    }
+    if kind == DO_STAY_HOME && target >= 0 && target < PEOPLE {
+        let day = c.tick / DAY
+        let p = people[at(target)]
+        // After they have left for the day, it means tomorrow.
+        people[at(target)].skip = if p.cell == p.home && c.tick % DAY < 330 { day } else { day + 1 }
+        done = true
+    }
+    if target >= 0 && target < CELLS {
+        let t = tiles[at(target)]
+        if kind == DO_BRIDGE && (t.kind == BRIDGE || t.kind == SHUT_BRIDGE) {
+            let to = if t.kind == BRIDGE { SHUT_BRIDGE } else { BRIDGE }
+            let y = target / WIDTH
+            for x in 18i32..22 { tiles[at(y * WIDTH + x)].kind = to }
+            done = true
+        }
+        if kind == DO_FIRE { done = ignite(mut c, mut tiles, mut events, target) }
+        if kind == DO_PARK && (t.kind == LOT || t.kind == RUBBLE) {
+            tiles[at(target)].kind = PARK
+            done = true
+        }
+    }
+    if done { note(mut c, mut events, EV_CHOICE, kind, target) }
+    done
+}
+
+/// Compares two worlds at the same moment. `marks` gets one bit set per person for what changed:
+/// 1 home, 2 job, 4 shop, 8 best friend, 16 flu, 32 standing somewhere else.
+pub fn compare(tiles_a: [Tile], people_a: [Person], tiles_b: [Tile], people_b: [Person], mut marks: [i32], mut out: Diff) {
+    out = Diff { displaced: 0, lives: 0, places: 0 }
+    for i in 0..PEOPLE {
+        let a = people_a[at(i)]
+        let b = people_b[at(i)]
+        let m: i32 = 0
+        if a.home != b.home { m += 1 }
+        if a.work != b.work { m += 2 }
+        if a.shop != b.shop { m += 4 }
+        if a.friend != b.friend { m += 8 }
+        if (a.flu == 0) != (b.flu == 0) { m += 16 }
+        if m > 0 { out.lives += 1 }
+        if a.cell != b.cell {
+            m += 32
+            out.displaced += 1
+        }
+        marks[at(i)] = m
+    }
+    for cell in 0..CELLS {
+        let a = tiles_a[at(cell)]
+        let b = tiles_b[at(cell)]
+        if a.kind != b.kind || a.level != b.level { out.places += 1 }
+    }
+}
