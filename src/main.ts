@@ -289,7 +289,7 @@ async function start() {
   function mostChanged(): number[] {
     const count = (m: number) => [1, 2, 4, 8, 16].filter((bit) => m & bit).length
     return Array.from(engine.marks.keys()).filter((i) => engine.marks[i] & 31)
-      .sort((x, y) => count(engine.marks[y]) - count(engine.marks[x]) || x - y).slice(0, 3)
+      .sort((x, y) => count(engine.marks[y]) - count(engine.marks[x]) || x - y).slice(0, 2)
   }
   function whatDiffers(i: number) {
     const words = [[1, 'home'], [2, 'job'], [8, 'best friend'], [16, 'health'], [4, 'favourite shop']] as const
@@ -305,7 +305,7 @@ async function start() {
     $('lives-word').textContent = lives === 1 ? 'life is different' : 'lives are different'
     const rows: [string, number][] = [['Caught the flu', C.infected], ['Buildings burned', C.burned], ['Best friendships', C.friends], ['Shops closed', C.shut]]
     const stats = rows.map(([label, i]) => `<tr><th>${label}</th><td>${a.clock[i]}</td><td class="${a.clock[i] !== other.clock[i] ? 'off' : ''}">${other.clock[i]}</td></tr>`).join('')
-    const list = split ? twists(History.eventsUntil(a), History.eventsUntil(b), history.fork, kinds).slice(0, 2) : []
+    const list = split ? twists(History.eventsUntil(a), History.eventsUntil(b), history.fork, kinds).slice(0, 1) : []
     const html = list.map((t) => `<li class="${t.changed ? 'changed' : ''}"><small>${t.changed ? 'Only in the changed city' : 'Only in the original'}, ${dayOf(t.tick)}, ${clockOf(t.tick)}</small>${t.text}</li>`).join('')
     const most = split ? mostChanged() : []
     const people = most.length ? `<h2>Follow a changed life</h2><ul class="follow">${most.map((i) => `<li><button data-person="${i}">${nameOf(i)}<br><small>${whatDiffers(i)}</small></button></li>`).join('')}</ul>` : ''
@@ -323,14 +323,14 @@ async function start() {
   function drawGraph() {
     const x = (t: number) => (t / HORIZON) * 1000
     let days = ''
-    for (let d = 1; d < 14; d++) days += `<path d="M${x(d * DAY)} 36v4" stroke="#b9ae95" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+    for (let d = 1; d < 14; d++) days += `<path d="M${x(d * DAY)} 36v4" stroke="#b8bdd2" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     let area = ''
     if (history.series.length) {
       const top = Math.max(12, ...history.series.map((s) => s.diff.lives))
       const points = history.series.map((s) => `${x(s.tick).toFixed(1)} ${(36 - (s.diff.lives / top) * 34).toFixed(1)}`)
       area = `<path d="M${x(history.fork)} 36L${points.join('L')}L1000 36z" fill="#ff4a2b" opacity=".28"/><path d="M${points.join('L')}" fill="none" stroke="#ff4a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>`
     }
-    graph.innerHTML = `${days}<path d="M0 36H1000" stroke="#26283a" stroke-width="2" vector-effect="non-scaling-stroke"/>${area}`
+    graph.innerHTML = `${days}<path d="M0 36H1000" stroke="#1c2040" stroke-width="2" vector-effect="non-scaling-stroke"/>${area}`
   }
 
   const usable = (hit: { cell: number; person: number } | null): Choice | null => {
