@@ -369,6 +369,11 @@ export class Stage {
   }
 
   /** Screen position of a cell in the original city, for tests and labels. */
+  /** Where a person in the original city is on the screen. */
+  where(person: number) {
+    const v = new THREE.Vector3().fromArray(this.original.spots, person * 3).add(this.original.group.position).project(this.camera)
+    return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }
+  }
   project(cell: number) {
     const v = new THREE.Vector3(cellX(Math.min(cell, CELLS - 1)), this.original.height(cell) / 2, cellZ(cell)).add(this.original.group.position).project(this.camera)
     return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }

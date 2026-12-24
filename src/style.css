@@ -78,10 +78,30 @@ footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-ite
 #tip b { display: block; font-weight: 500; }
 .tag { position: fixed; left: 0; top: 0; color: var(--ink); pointer-events: none; }
 .tag.changed { color: var(--mark); }
-.recording #panel, .recording footer, .recording .tag, .recording #tip { visibility: hidden; }
+.recording #panel, .recording footer, .recording .tag, .recording #tip, .recording #help { visibility: hidden; }
 #rec { position: fixed; right: 20px; top: 20px; min-height: 44px; padding: 0 16px; border-radius: 4px; background: var(--solid); color: var(--on-solid); }
 
+#help { position: fixed; right: 20px; top: 20px; min-height: 40px; padding: 0 14px; border-radius: 4px; background: var(--solid); color: var(--on-solid); font-weight: 500; }
+#help:hover { opacity: .88; }
+.touring #help { visibility: hidden; }
+.touring #stage, .touring #panel, .touring footer { pointer-events: none; }
+.touring .lit { pointer-events: auto; }
+#ring { position: fixed; z-index: 5; padding: 0; border: 2px solid #ff5a1f; border-radius: 6px; box-shadow: 0 0 0 200vmax rgb(8 9 12 / .56); }
+#ring.round { border-radius: 50%; }
+#ring.watch { box-shadow: none; }
+#ring::after { content: ''; position: absolute; inset: -2px; border: 2px solid #ff5a1f; border-radius: inherit; animation: ping 1.5s ease-out infinite; }
+#ring.watch::after { display: none; }
+@keyframes ping { to { inset: -16px; opacity: 0; } }
+#coach { position: fixed; z-index: 6; width: 272px; padding: 16px 18px; border-radius: 6px; background: #fff; color: #17191e; box-shadow: 0 12px 40px rgb(0 0 0 / .3); }
+#coach small { color: #6a6d75; font-size: 12.5px; }
+#coach p { margin: 4px 0 12px; font-size: 16px; line-height: 1.4; font-weight: 500; }
+#coach div { display: flex; justify-content: space-between; }
+#coach button { min-height: 36px; padding: 0; color: #55585f; text-decoration: underline; text-underline-offset: 3px; }
+#coach [data-do=next] { padding: 0 14px; border-radius: 4px; background: #17191e; color: #fff; text-decoration: none; }
+@media (prefers-reduced-motion: reduce) { #ring::after { animation: none; } }
+
 @media (max-width: 720px) {
+  #help { top: calc(40dvh + 12px); right: 12px; }
   #panel { right: 0; bottom: auto; width: auto; max-height: 40dvh; padding: 18px 20px 0; }
   h1 { font-size: 21px; margin-bottom: 6px; }
   #panel p { margin-bottom: 12px; }

@@ -7,6 +7,7 @@ import { History } from './history'
 import { addTry, prettyDate, record, RESCUE_START, rescueSeed, today, validDate } from './rescue'
 import { uniforms } from './city'
 import { Stage } from './stage'
+import { Tour, tourSeen } from './tour'
 import { clockOf, dayOf, describeChoice, describePerson, firstKinds, fluChain, lifeOf, nameOf, placeOf, twists } from './story'
 
 const $ = <E extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as E
@@ -195,6 +196,39 @@ async function start() {
     }
     search = null
   }
+
+  let tour: Tour | null = null
+  /** The tour always tells the same story, so every step is known to work. */
+  function startTour() {
+    if (rescue || history.seed !== CITY) { location.href = `${location.pathname}?tour`; return }
+    search?.abort()
+    if (history.choice) startOver()
+    unfollow()
+    if (tool) setTool(tool)
+    time = TOUR.tick
+    drawn = -1
+    setSpeed(0)
+    setPlaying(false)
+    showTools()
+    focus = TOUR.person
+    stage.follow(TOUR.person, false)
+    const name = nameOf(TOUR.person), first = name.split(' ')[0]
+    tour = new Tour([
+      { text: `This is ${name}, walking to work. Click ${first}.`, spot: () => ({ ...stage.where(TOUR.person), r: 44 }), onSpot: () => follow(TOUR.person, false), done: () => followed === TOUR.person },
+      { text: `You can change one small thing. Click “Hold up 10 min” to make ${first} ten minutes late.`, target: '[data-act=hold]', done: () => history.choice !== null },
+      { enter: () => setPlaying(false), text: `Now there are two cities. On the first, ${first} was on time. On the second, ${first} was late. Click “Fast” to let two weeks go by.`, target: '#speed [data-i="2"]', done: () => speed === 2 },
+      { enter: () => setPlaying(true), text: 'Watch this number. Each orange line is one person whose life is now different.', target: '.count', watch: true, button: 'Skip to the end', onButton: () => { time = HORIZON }, done: () => time >= HORIZON },
+      { text: () => `${diff.lives} lives changed, all because of ten minutes. Click this name to see what happened to them.`, target: '[data-person]', done: () => followed >= 0 },
+      { text: 'The same person in both cities, side by side. Orange means it turned out differently.', target: '#life', button: 'Next' },
+      { enter: () => { startOver(); setSpeed(0); setPlaying(true) }, text: 'Your turn. Click anyone in the street, or click this to find the person who changes the most. Drag to turn the city, and scroll or pinch to zoom.', target: '#find', button: 'Start playing', done: () => search !== null },
+    ], (skipped) => {
+      tour = null
+      if (!skipped) return
+      if (history.choice) back()
+      else { unfollow(); focus = -1; showTools(); setPlaying(true) }
+    })
+  }
+  $('help').onclick = startTour
 
   let clip: Clip | null = null, clipAt = 0, resume = 0
   /** Plays the split from the start with the panels hidden, and saves it as a video. */
@@ -385,6 +419,7 @@ async function start() {
   }
   window.addEventListener('keydown', (e) => {
     if (clip) { if (e.key === 'Escape') $('rec').click(); return }
+    if (tour) { if (e.key === 'Escape') tour.end(true); return }
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); $('play').click() }
     if (e.key === 'Escape') { if (tool) setTool(tool); else if (followed >= 0) back() }
   })
@@ -417,6 +452,7 @@ async function start() {
       $(id).hidden = !split
       if (split) { const p = stage.above(view); $(id).style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 0)` }
     }
+    tour?.frame()
     if (clip) {
       clip.frame({ title: describeChoice(history.choice!, kinds), when: `${dayOf(tick)}, ${clockOf(tick)}`, count: String(diff.lives), label: diff.lives === 1 ? 'life is different' : 'lives are different' })
       if (clipAt >= LENGTH) void saveClip(clip)
@@ -434,10 +470,15 @@ async function start() {
   if (testing) {
     Object.assign(window, { pw: { stage, engine, history, change, get time() { return time }, set time(t: number) { time = t }, pause: () => setPlaying(false) } })
   }
+  // New players get the tour, unless a link brought them to something in particular.
+  const query = new URLSearchParams(location.search)
+  if (query.has('tour') || (!tourSeen() && !shared && !location.search)) startTour()
   requestAnimationFrame(frame)
 }
 
 const CITY = 2
+/** Ten minutes that change 278 lives. */
+const TOUR = { tick: 982, person: 210 }
 const city = () => Number(/^\d{1,6}$/.exec(new URLSearchParams(location.search).get('city') ?? '')?.[0] ?? CITY)
 
 /** #seed-tick-kind-target */

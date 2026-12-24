@@ -8,6 +8,8 @@ A small city of 420 people. Stop it at any moment, change one thing, and watch b
 
 Here, one person was held up for ten minutes on a Tuesday morning. Two weeks later 278 of the 420 lives are different. In one city 16 people caught the flu. In the other, 185 did.
 
+The first visit starts with a one-minute tour, and **How to play** brings it back.
+
 Most delays change nothing at all. **Find who matters most** tries all 420 people and shows you the one who matters.
 
 Click anyone to follow them. Once the city has split you can compare their two lives, and see exactly who the flu passed through to reach them.

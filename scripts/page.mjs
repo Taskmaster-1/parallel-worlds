@@ -103,6 +103,40 @@ const checks = {
     assert.equal(await page.locator('#panel').innerText(), before)
     return page
   },
+  async 'the tour can be played by clicking only what it lights up'() {
+    for (const size of [wide, { width: 390, height: 844 }]) {
+      const page = await open('?test&tour', size)
+      const says = (text) => page.locator('#coach p').filter({ hasText: text }).waitFor({ timeout: 30000 })
+      const clickLit = async () => {
+        await page.waitForTimeout(300)
+        const r = await page.locator('#ring').boundingBox()
+        const card = await page.locator('#coach').boundingBox()
+        assert.ok(card.x >= 0 && card.y >= 0 && card.x + card.width <= size.width && card.y + card.height <= size.height, 'the card stays on screen')
+        await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+      }
+      await says('walking to work')
+      await page.mouse.click(size.width / 2, size.height - 20) // Anything else does nothing.
+      await says('walking to work')
+      await clickLit()
+      await says('Hold up 10 min')
+      await clickLit()
+      await says('two cities')
+      await clickLit()
+      await says('Watch this number')
+      await page.getByRole('button', { name: 'Skip to the end' }).click()
+      await says('278 lives changed')
+      await clickLit()
+      await says('side by side')
+      await page.getByRole('button', { name: 'Next', exact: true }).click()
+      await says('Your turn')
+      await page.getByRole('button', { name: 'Start playing' }).click()
+      assert.equal(await page.locator('#coach').count(), 0)
+      assert.equal(await page.locator('#find').isVisible(), true)
+      assert.deepEqual(page.errors, [])
+      if (size === wide) await page.close()
+      else return page
+    }
+  },
   async 'the search finds a butterfly'() {
     const page = await open('?test')
     await at(page, 982)
