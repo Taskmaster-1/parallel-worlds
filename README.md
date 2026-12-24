@@ -2,9 +2,54 @@
 
 A small city of 420 people. Stop it at any moment, change one thing, and watch both futures side by side.
 
-Hold one person up for ten minutes. Most of the time the city shrugs it off. Sometimes a fire goes
-unnoticed, two people never meet, or an outbreak that should have fizzled takes hold.
+![Two copies of a model city joined by coral threads, one for each of the 207 people whose life is now different](docs/day.png)
 
-The simulation is written in [Blood](https://github.com/anomalyco/blood) and runs in the browser as WebAssembly.
+Here, one person was held up for ten minutes on a Tuesday morning. Two weeks later 278 of the 420 lives are different. In one city 16 people caught the flu. In the other, 185 did.
 
-Under construction.
+Most delays change nothing at all. **Find the butterfly** tries all 420 people and shows you the one who matters.
+
+## Run it
+
+```sh
+npm install
+npm run dev
+```
+
+You need Node 24. The compiled engine is included, so you don't need Blood unless you change the simulation.
+
+Then open the address it prints and add `#2-982-1-210` to see the two cities above.
+
+## Why the two futures are a fair comparison
+
+Most simulations draw random numbers from one shared stream. Change anything and every later roll shifts, so the worlds differ for no real reason.
+
+Here every roll belongs to someone: this pair of people on this day, or this building at this moment. Nothing else can disturb it. If two people meet in both worlds on the same day, the same thing happens. The futures only drift apart when somebody is really in a different place, misses someone, or isn't there to notice a fire.
+
+## How it works
+
+| Where | What |
+|---|---|
+| [`engine/`](engine/) | The city, written in [Blood](https://github.com/anomalyco/blood) and compiled to a 26 KB WebAssembly file |
+| [`src/history.ts`](src/history.ts) | Snapshots, rewinding and splitting into two worlds |
+| [`src/stage.ts`](src/stage.ts), [`src/city.ts`](src/city.ts) | The 3D view, using three.js |
+| [`src/butterfly.ts`](src/butterfly.ts) | The search, spread over several workers |
+
+Two weeks in the city take about 50 ms to simulate on an M5 Mac.
+
+It is a toy, not a model of real epidemics, fires or cities.
+
+## Change the simulation
+
+Install [Blood 0.0.22](https://github.com/anomalyco/blood#get-started) and a `wasm-ld` (`brew install lld`), then:
+
+```sh
+npm run engine     # check, test and build the engine
+npm run smoke      # test the WebAssembly file
+npm run build && npm run test:page   # click through the page (first: npx playwright install chromium)
+```
+
+Blood is pre-alpha and changes often, so newer versions may not compile this code.
+
+## Licence
+
+[MIT](LICENSE)
