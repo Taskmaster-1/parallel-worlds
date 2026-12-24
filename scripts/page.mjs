@@ -75,7 +75,8 @@ const checks = {
     await page.getByText(`${before} would have caught it.`).waitFor()
     await page.getByRole('button', { name: 'Try again' }).click()
     await page.getByText('after 1 try.').waitFor()
-    await page.evaluate(() => { const s = document.getElementById('scrub'); s.value = 0; s.dispatchEvent(new Event('input')) })
+    // Stop the clock first, or a slow machine is past 08:20 before it can look.
+    await page.evaluate(() => { pw.pause(); const s = document.getElementById('scrub'); s.value = 0; s.dispatchEvent(new Event('input')) })
     await page.waitForFunction(() => document.getElementById('clock').textContent === '08:20')
     return page
   },
