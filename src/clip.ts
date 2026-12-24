@@ -40,23 +40,23 @@ export class Clip {
     const m = 64
     g.textBaseline = 'alphabetic'
     // Words sit on paper, because the sky behind them runs from midnight to noon.
-    const card = (x: number, y: number, width: number, height: number) => { g.fillStyle = '#fbf6ea'; g.beginPath(); g.roundRect(x, y, width, height, 24); g.fill() }
+    const card = (x: number, y: number, width: number, height: number) => { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(x, y, width, height, 24); g.fill() }
     font(46)
     const lines = this.wrap(c.title, w - m * 2 - 72)
     const wide = Math.max(...lines.map((l) => g.measureText(l).width))
     card(m, m, wide + 72, lines.length * 60 + 104)
-    g.fillStyle = '#26283a'
+    g.fillStyle = '#1c2040'
     lines.forEach((l, i) => g.fillText(l, m + 36, m + 74 + i * 60))
-    font(32, 500); g.fillStyle = '#666474'
+    font(32, 500); g.fillStyle = '#5f6484'
     g.fillText(c.when, m + 36, m + 74 + lines.length * 60 - 4)
     font(150); const number = g.measureText(c.count).width
     font(46); const label = g.measureText(c.label).width
     card(m, h - m - 176, number + label + 96, 176)
     // Where to play it, unless there is no room beside the count.
     font(32); const address = `${location.host}${location.pathname}`.replace(/\/$/, ''), room = g.measureText(address).width + 56
-    if (room + number + label + 96 + m * 3 < w) { card(w - m - room, h - m - 76, room, 76); g.fillStyle = '#26283a'; g.fillText(address, w - m - room + 28, h - m - 27) }
+    if (room + number + label + 96 + m * 3 < w) { card(w - m - room, h - m - 76, room, 76); g.fillStyle = '#1c2040'; g.fillText(address, w - m - room + 28, h - m - 27) }
     font(150); g.fillStyle = '#c42c10'; g.fillText(c.count, m + 36, h - m - 40)
-    font(46); g.fillStyle = '#26283a'; g.fillText(c.label, m + 60 + number, h - m - 40)
+    font(46); g.fillStyle = '#1c2040'; g.fillText(c.label, m + 60 + number, h - m - 40)
   }
   private wrap(text: string, max: number) {
     const lines = ['']
