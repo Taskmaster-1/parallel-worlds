@@ -10,6 +10,10 @@ Here, one person was held up for ten minutes on a Tuesday morning. Two weeks lat
 
 Most delays change nothing at all. **Find the butterfly** tries all 420 people and shows you the one who matters.
 
+Click anyone to follow them. Once the city has split you can compare their two lives, and see exactly who the flu passed through to reach them.
+
+![Following one person across a bridge on their way to work](docs/follow.png)
+
 ## Run it
 
 ```sh

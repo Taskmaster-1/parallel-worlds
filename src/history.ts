@@ -58,6 +58,12 @@ export class History {
     this.seek(tick)
     return true
   }
+  /** True once nothing differs between the worlds, now or later. */
+  healedBy(tick: number) {
+    const last = this.series.findLastIndex(({ diff }) => diff.lives + diff.places + diff.displaced > 0)
+    const end = this.series[last + 1]?.tick ?? HORIZON
+    return last < this.series.length - 1 && tick >= Math.max(end, this.fork + 90)
+  }
   undo() {
     this.fork = -1
     this.choice = null
