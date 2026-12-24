@@ -1,0 +1,90 @@
+// Clicks through the built page in a real browser. Run `npm run build` first.
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+
+const server = await preview({ preview: { port: 0 }, logLevel: 'error' })
+const url = `http://localhost:${server.httpServer.address().port}/`
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+})
+const wide = { width: 1000, height: 640 }
+
+async function open(path, viewport = wide) {
+  const page = await browser.newPage({ viewport })
+  page.errors = []
+  page.on('pageerror', (e) => page.errors.push(e.message))
+  page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()) })
+  await page.goto(url + path)
+  await page.waitForFunction(() => window.pw, null, { timeout: 30000 })
+  await page.evaluate(() => pw.pause())
+  return page
+}
+const at = async (page, time) => {
+  await page.evaluate((t) => { pw.time = t }, time)
+  await page.waitForFunction((t) => document.getElementById('scrub').value === String(t), time, { timeout: 30000 })
+}
+const lives = (page) => page.locator('#lives').innerText().then(Number)
+
+const checks = {
+  async 'a shared link shows the same two futures'() {
+    const page = await open('?test#2-982-1-210')
+    await at(page, 10080)
+    assert.equal(await lives(page), 278)
+    await at(page, 900)
+    assert.equal(await lives(page), 0, 'before the choice there is only one world')
+    assert.equal(await page.locator('#tag-b').isVisible(), false)
+    return page
+  },
+  async 'shutting a bridge by clicking it splits the world'() {
+    const page = await open('?test')
+    await at(page, 980)
+    await page.getByRole('button', { name: 'Shut a bridge' }).click()
+    // The camera may still be turning, so aim again until the click lands.
+    for (let i = 0; i < 8 && !(await page.locator('#lives').count()); i++) {
+      const p = await page.evaluate(() => pw.stage.project(17 * 36 + 19))
+      await page.mouse.click(p.x, p.y)
+      await page.waitForTimeout(150)
+    }
+    await page.getByRole('heading', { name: 'The Dockside Street bridge was shut.' }).waitFor()
+    await page.evaluate(() => pw.pause())
+    await at(page, 5000)
+    assert.ok((await lives(page)) > 0)
+    await page.getByRole('button', { name: 'Start over' }).click()
+    await page.getByRole('heading', { name: 'Parallel Worlds' }).waitFor()
+    return page
+  },
+  async 'the search finds a butterfly'() {
+    const page = await open('?test')
+    await at(page, 982)
+    await page.getByRole('button', { name: /Find the butterfly/ }).click()
+    await page.getByRole('heading', { name: 'was held up for ten minutes.' }).waitFor({ timeout: 90000 })
+    assert.match(await page.locator('#note').innerText(), /of the 420 people/)
+    return page
+  },
+  async 'a phone shows everything without overflowing'() {
+    const page = await open('?test#2-982-1-210', { width: 390, height: 844 })
+    const fits = await page.evaluate(() => {
+      const f = document.querySelector('footer').getBoundingClientRect()
+      return [...document.querySelectorAll('footer button, #scrub')].every((e) => {
+        const r = e.getBoundingClientRect()
+        return r.top >= f.top && r.bottom <= f.bottom && r.right <= innerWidth && r.left >= 0
+      }) && document.documentElement.scrollWidth <= innerWidth
+    })
+    assert.ok(fits, 'the timeline controls must stay inside the footer')
+    return page
+  },
+}
+let failed = 0
+for (const [name, check] of Object.entries(checks)) {
+  try {
+    const page = await check()
+    assert.deepEqual(page.errors, [])
+    await page.close()
+    console.log(`ok: ${name}`)
+  } catch (e) { failed++; console.error(`FAILED: ${name}\n${e.stack}`) }
+}
+await browser.close()
+await server.close()
+process.exit(failed ? 1 : 0)
