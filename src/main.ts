@@ -1,0 +1,273 @@
+import '@fontsource-variable/familjen-grotesk'
+import './style.css'
+import { findButterfly } from './butterfly'
+import { C, CELLS, DAY, Do, Engine, HORIZON, Kind, PEOPLE, TILE, type Choice, type Difference } from './engine'
+import { History } from './history'
+import { Stage } from './stage'
+import { clockOf, dayOf, describeChoice, describePerson, firstKinds, nameOf, placeOf, twists } from './story'
+
+const $ = <E extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as E
+const ENGINE = new URL('world.wasm', document.baseURI).href
+const START = DAY + 250 // Tuesday, 08:20, with the city on its way to work.
+const SPEEDS = [['Slow', 6], ['Normal', 24], ['Fast', 240]] as const
+const TOOLS = [
+  { kind: Do.delay, label: 'Hold someone up for ten minutes', hint: 'Click a person' },
+  { kind: Do.stayHome, label: 'Keep someone at home for a day', hint: 'Click a person' },
+  { kind: Do.bridge, label: 'Shut a bridge', hint: 'Click a bridge' },
+  { kind: Do.fire, label: 'Start a fire', hint: 'Click a building' },
+  { kind: Do.park, label: 'Turn an empty lot into a park', hint: 'Click a sandy lot' },
+]
+const PLAY = '<svg viewBox="0 0 18 18"><path d="M4 1.5v15l12-7.5z"/></svg>'
+const PAUSE = '<svg viewBox="0 0 18 18"><path d="M3 2h4v14H3zM11 2h4v14h-4z"/></svg>'
+
+async function start() {
+  const testing = import.meta.env.DEV || new URLSearchParams(location.search).has('test')
+  const shared = readLink()
+  const engine = await Engine.open(ENGINE)
+  const history = new History(engine, shared?.seed ?? city())
+  history.seek(0)
+  const kinds = firstKinds(engine.a)
+  const canvas = $<HTMLCanvasElement>('stage')
+  const stage = new Stage(canvas)
+
+  let time = START, playing = true, speed = 0, tool = 0, focus = -1
+  let diff: Difference = { displaced: 0, lives: 0, places: 0 }
+  let search: AbortController | null = null
+  let drawn = -1, last = performance.now(), listed = ''
+
+  const graph = $<SVGSVGElement>('graph'), scrub = $<HTMLInputElement>('scrub'), panel = $('panel'), tip = $('tip')
+  scrub.max = String(HORIZON)
+
+  function setPlaying(on: boolean) {
+    playing = on
+    $('play').innerHTML = on ? PAUSE : PLAY
+    $('play').setAttribute('aria-label', on ? 'Pause' : 'Play')
+  }
+  function setTool(kind: number) {
+    tool = tool === kind ? 0 : kind
+    canvas.classList.toggle('aiming', tool !== 0)
+    if (tool) setPlaying(false)
+    showTools()
+  }
+  function change(choice: Choice): boolean {
+    if (!history.change(Math.floor(time), choice)) return false
+    focus = choice.kind === Do.delay || choice.kind === Do.stayHome ? choice.target : -1
+    tool = 0
+    canvas.classList.remove('aiming')
+    tip.hidden = true
+    time = Math.floor(time)
+    drawn = -1
+    window.history.replaceState(null, '', `${location.pathname}#${[history.seed, history.fork, choice.kind, choice.target].join('-')}`)
+    drawGraph()
+    showResult()
+    if (speed === 0) setSpeed(1)
+    setPlaying(true)
+    return true
+  }
+  function startOver() {
+    time = Math.max(START, history.fork)
+    history.undo()
+    focus = -1
+    drawn = -1
+    window.history.replaceState(null, '', `${location.pathname}?city=${history.seed}`)
+    drawGraph()
+    showTools()
+  }
+
+  function showTools(message = 'Stop the city at any moment, change one thing, and watch both futures.') {
+    listed = ''
+    panel.innerHTML = `<h1>Parallel Worlds</h1><p id="message"></p>
+      <button class="big" id="find">Find the butterfly<small>Try holding up each of the ${PEOPLE} people here</small></button>
+      <ul class="tools">${TOOLS.map((t) => `<li><button data-kind="${t.kind}" aria-pressed="${t.kind === tool}">${t.kind === tool ? `${t.hint}…` : t.label}</button></li>`).join('')}
+      <li><button id="another">Visit another city</button></li></ul>`
+    $('another').onclick = () => { location.search = `?city=${1 + Math.floor(Math.random() * 99999)}` }
+    $('message').textContent = message
+    $('find').onclick = find
+    panel.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => { b.onclick = () => setTool(Number(b.dataset.kind)) })
+  }
+
+  async function find() {
+    const at = history.nextBusy(Math.floor(time))
+    time = at
+    tool = 0
+    canvas.classList.remove('aiming')
+    setPlaying(false)
+    search = new AbortController()
+    panel.innerHTML = `<h1>Looking for the butterfly</h1><p>Living out one future for each person, with that person held up for ten minutes.</p>
+      <progress max="${PEOPLE}" value="0"></progress><p id="found">No change yet.</p><div class="row"><button id="stop">Stop</button></div>`
+    $('stop').onclick = () => search?.abort()
+    const bar = panel.querySelector('progress')!
+    try {
+      const moment = history.moment(at)
+      drawn = -1
+      const results = await findButterfly(ENGINE, moment, (done) => {
+        bar.value = done.length
+        const best = done.reduce((x, y) => (y.lives > x.lives ? y : x))
+        if (best.lives) $('found').textContent = `Biggest so far: ${nameOf(best.person)}, ${best.lives} lives changed.`
+      }, search.signal)
+      time = at
+      const best = results[0], quiet = results.filter((r) => r.lives === 0 && r.places === 0).length
+      if (best.lives === 0) showTools('Nobody’s ten minutes matter from here on. Go back to an earlier day and try again.')
+      else {
+        change({ kind: Do.delay, target: best.person, amount: 5 })
+        note = `${quiet} of the ${PEOPLE} people could be held up here without changing anything. This one matters most.`
+        showResult()
+      }
+    } catch (e) {
+      showTools(e instanceof DOMException ? undefined : `The search failed: ${(e as Error).message}`)
+    }
+    search = null
+  }
+
+  let note = ''
+  function showResult() {
+    listed = ''
+    panel.innerHTML = `<h1 id="what"></h1><p id="note"></p><div class="count"><b id="lives">0</b> <span id="lives-word"></span></div>
+      <table><thead><tr><th></th><th>Original</th><th>Changed</th></tr></thead><tbody id="stats"></tbody></table>
+      <ul class="twists" id="twists"></ul>
+      <div class="row"><button id="copy">Copy link</button><button id="over">Start over</button></div>`
+    $('what').textContent = describeChoice(history.choice!, kinds)
+    $('note').textContent = note || `${dayOf(history.fork)}, ${clockOf(history.fork)}. Everything else was exactly the same.`
+    note = ''
+    $('over').onclick = startOver
+    $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'Copied' } catch { $('copy').textContent = 'Copy the address bar' }
+      setTimeout(() => { const b = document.getElementById('copy'); if (b) b.textContent = 'Copy link' }, 1600)
+    }
+    updateResult()
+  }
+  function updateResult() {
+    if (!history.choice || search || !document.getElementById('lives')) return
+    const split = history.split(Math.floor(time)), { a, b } = engine
+    const other = split ? b : a
+    const lives = split ? diff.lives : 0
+    $('lives').textContent = String(lives)
+    $('lives-word').textContent = lives === 1 ? 'life is different' : 'lives are different'
+    const rows: [string, number][] = [['Caught the flu', C.infected], ['Buildings burned', C.burned], ['Best friendships', C.friends], ['Shops closed', C.shut]]
+    const stats = rows.map(([label, i]) => `<tr><th>${label}</th><td>${a.clock[i]}</td><td class="${a.clock[i] !== other.clock[i] ? 'off' : ''}">${other.clock[i]}</td></tr>`).join('')
+    const list = split ? twists(History.eventsUntil(a), History.eventsUntil(b), history.fork, kinds).slice(0, 3) : []
+    const html = list.map((t) => `<li class="${t.changed ? 'changed' : ''}"><small>${t.changed ? 'Only in the changed city' : 'Only in the original'}, ${dayOf(t.tick)}, ${clockOf(t.tick)}</small>${t.text}</li>`).join('')
+    if (stats + html === listed) return
+    listed = stats + html
+    $('stats').innerHTML = stats
+    $('twists').innerHTML = html
+  }
+
+  function drawGraph() {
+    const x = (t: number) => (t / HORIZON) * 1000
+    let days = ''
+    for (let d = 1; d < 14; d++) days += `<path d="M${x(d * DAY)} 36v4" stroke="#b9ae95" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+    let area = ''
+    if (history.series.length) {
+      const top = Math.max(12, ...history.series.map((s) => s.diff.lives))
+      const points = history.series.map((s) => `${x(s.tick).toFixed(1)} ${(36 - (s.diff.lives / top) * 34).toFixed(1)}`)
+      area = `<path d="M${x(history.fork)} 36L${points.join('L')}L1000 36z" fill="#ff4a2b" opacity=".28"/><path d="M${points.join('L')}" fill="none" stroke="#ff4a2b" stroke-width="2" vector-effect="non-scaling-stroke"/>`
+    }
+    graph.innerHTML = `${days}<path d="M0 36H1000" stroke="#26283a" stroke-width="2" vector-effect="non-scaling-stroke"/>${area}`
+  }
+
+  const usable = (hit: { cell: number; person: number } | null): Choice | null => {
+    if (!hit) return null
+    if (tool === Do.delay || tool === Do.stayHome) return hit.person < 0 ? null : { kind: tool, target: hit.person, amount: 5 }
+    if (hit.cell < 0) return null
+    const kind = engine.a.tiles[hit.cell * TILE]
+    const fits = tool === Do.bridge ? kind === Kind.bridge : tool === Do.fire ? [Kind.home, Kind.office, Kind.shop, Kind.shutShop].includes(kind as 3) : kind === Kind.lot || kind === Kind.rubble
+    return fits ? { kind: tool, target: hit.cell, amount: 0 } : null
+  }
+  function hover(x: number, y: number) {
+    const hit = stage.pick(x, y, engine.a, history.split(Math.floor(time)))
+    const aim = tool ? usable(hit) : null
+    if (!hit || (tool && !aim) || (!tool && hit.person < 0)) { tip.hidden = true; if (!history.choice) focus = -1; return }
+    const person = tool === 0 || tool === Do.delay || tool === Do.stayHome
+    tip.innerHTML = '<b></b><span></span>'
+    tip.children[0].textContent = person ? nameOf(hit.person) : tool === Do.bridge ? 'Shut this bridge' : placeOf(hit.cell, engine.a.tiles[hit.cell * TILE])
+    tip.children[1].textContent = person ? describePerson(engine.a, hit.person) : ''
+    if (person && tool) focus = hit.person
+    tip.hidden = false
+    tip.style.left = `${Math.min(x + 16, innerWidth - 260)}px`
+    tip.style.top = `${Math.max(8, y - 54)}px`
+  }
+
+  let down: { x: number; y: number } | null = null
+  canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; tip.hidden = true })
+  canvas.addEventListener('pointermove', (e) => { if (!e.buttons && !search) hover(e.clientX, e.clientY) })
+  canvas.addEventListener('pointerleave', () => { tip.hidden = true })
+  canvas.addEventListener('pointerup', (e) => {
+    const still = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
+    down = null
+    if (!still || search) return
+    const choice = tool ? usable(stage.pick(e.clientX, e.clientY, engine.a, false)) : null
+    if (choice) change(choice)
+    else if (e.pointerType !== 'mouse') hover(e.clientX, e.clientY)
+  })
+  $('play').onclick = () => { if (time >= HORIZON) time = Math.max(START, history.fork); setPlaying(!playing) }
+  scrub.oninput = () => { time = Number(scrub.value) }
+  $('speed').innerHTML = SPEEDS.map(([label], i) => `<button data-i="${i}" aria-pressed="${i === speed}">${label}</button>`).join('')
+  function setSpeed(i: number) {
+    speed = i
+    $('speed').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', String(k === speed)))
+  }
+  $('speed').onclick = (e) => {
+    const i = (e.target as HTMLElement).dataset.i
+    if (i !== undefined) setSpeed(Number(i))
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); $('play').click() }
+    if (e.key === 'Escape' && tool) setTool(tool)
+  })
+
+  function frame(now: number) {
+    const dt = Math.min(0.1, (now - last) / 1000)
+    last = now
+    if (playing && !search) {
+      time = Math.min(HORIZON, time + dt * SPEEDS[speed][1])
+      if (time >= HORIZON) setPlaying(false)
+    }
+    const tick = Math.floor(time), split = history.split(tick)
+    if (tick !== drawn) {
+      history.seek(tick)
+      if (split) diff = engine.compare()
+      drawn = tick
+      scrub.value = String(tick)
+      scrub.setAttribute('aria-valuetext', `${dayOf(tick)}, ${clockOf(tick)}`)
+      $('clock').textContent = clockOf(tick)
+      $('day').textContent = dayOf(tick)
+      updateResult()
+    }
+    stage.draw(engine.a, split ? engine.b : null, split ? engine.marks : null, tick, time - tick, dt, focus)
+    for (const [id, view] of [['tag-a', stage.original], ['tag-b', stage.changed]] as const) {
+      $(id).hidden = !split
+      if (split) { const p = stage.above(view); $(id).style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 0)` }
+    }
+    requestAnimationFrame(frame)
+  }
+
+  showTools()
+  drawGraph()
+  setPlaying(true)
+  if (shared) {
+    time = shared.tick
+    if (!change(shared.choice)) showTools('That link does not work in this version of the city.')
+  }
+  if (testing) {
+    Object.assign(window, { pw: { stage, engine, history, get time() { return time }, set time(t: number) { time = t }, pause: () => setPlaying(false) } })
+  }
+  requestAnimationFrame(frame)
+}
+
+const CITY = 2
+const city = () => Number(/^\d{1,6}$/.exec(new URLSearchParams(location.search).get('city') ?? '')?.[0] ?? CITY)
+
+/** #seed-tick-kind-target */
+function readLink() {
+  const m = /^#(\d{1,6})-(\d{1,5})-([1-5])-(\d{1,4})$/.exec(location.hash)
+  if (!m) return null
+  const [seed, tick, kind, target] = m.slice(1).map(Number)
+  if (tick >= HORIZON || target >= CELLS) return null
+  return { seed, tick, choice: { kind, target, amount: 5 } }
+}
+
+start().catch((e: Error) => {
+  $('panel').innerHTML = '<h1>The city could not start</h1><p></p>'
+  $('panel').querySelector('p')!.textContent = `${e.message} It needs a browser with WebGL and WebAssembly.`
+})

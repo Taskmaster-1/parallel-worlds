@@ -1,0 +1,235 @@
+import * as THREE from 'three'
+import { CELLS, Kind, P, PEOPLE, PERSON, T, TILE, WIDTH, type World } from './engine'
+
+export const CORAL = new THREE.Color('#ff4a2b')
+const HALF = WIDTH / 2
+const dummy = new THREE.Object3D()
+const color = new THREE.Color()
+const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
+
+const PALETTE = {
+  home: ['#e9d3b4', '#d98f6c', '#f0e4cf', '#c9776a', '#e6b98a', '#b9c4a7'],
+  roof: ['#8d4a3c', '#5e5560', '#a65d46', '#6d6a5b'],
+  office: ['#9fb3bd', '#c3cdd0', '#7f98a8', '#d8d3c6'],
+  shop: ['#f2b84b', '#3f9c94', '#ea8f9c', '#5d78c4', '#8dbb5e'],
+}
+const noise = (i: number, k = 0) => {
+  const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
+const pick = (list: string[], i: number, k = 0) => list[Math.floor(noise(i, k) * list.length)]
+export const cellX = (cell: number) => (cell % WIDTH) - HALF + 0.5
+export const cellZ = (cell: number) => Math.floor(cell / WIDTH) - HALF + 0.5
+
+export const uniforms = { night: { value: 0 }, time: { value: 0 } }
+
+/** Paints windows on plain boxes, and lights some of them after dark. */
+function windowed() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.85 })
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uNight = uniforms.night
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWall; varying vec3 vFace; varying float vSeed;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vWall = (position + vec3(.5, .5, .5)) * size; vFace = normal;
+        vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.98, 78.23))) * 43758.54);`)
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWall; varying vec3 vFace; varying float vSeed; uniform float uNight;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (abs(vFace.y) < .5) {
+          vec2 w = vec2(abs(vFace.x) > .5 ? vWall.z : vWall.x, vWall.y) / vec2(.2, .24);
+          vec2 id = floor(w), f = fract(w);
+          float pane = step(.24, f.x) * step(f.x, .8) * step(.26, f.y) * step(f.y, .82) * step(.35, w.y);
+          float on = step(.55, fract(sin(dot(id, vec2(41.3, 289.1)) + vSeed * 91.7 + vFace.x * 3. + vFace.z * 7.) * 9438.5));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17, .24, .3), pane * .72);
+          totalEmissiveRadiance += vec3(1., .43, .09) * pane * on * uNight * .85;
+        }`)
+  }
+  return m
+}
+
+function gable() {
+  const g = new THREE.BufferGeometry()
+  const a = [-.5, 0, -.5], b = [.5, 0, -.5], c = [.5, 0, .5], d = [-.5, 0, .5], e = [0, 1, -.5], f = [0, 1, .5]
+  g.setAttribute('position', new THREE.Float32BufferAttribute([a, d, f, a, f, e, b, e, f, b, f, c, a, e, b, d, c, f].flat(), 3))
+  g.computeVertexNormals()
+  return g
+}
+
+const box = new THREE.BoxGeometry(1, 1, 1)
+const roofShape = gable()
+const crown = new THREE.IcosahedronGeometry(1, 1)
+const flameShape = new THREE.ConeGeometry(0.5, 1, 6)
+const bodyShape = new THREE.CapsuleGeometry(0.13, 0.24, 3, 8)
+const matte = () => new THREE.MeshStandardMaterial({ roughness: 0.95 })
+
+/** One city on its own slab. Buildings are redrawn only when something about them changes. */
+export class CityView {
+  readonly group = new THREE.Group()
+  readonly bodies: THREE.InstancedMesh
+  /** Where each person is this frame, relative to the group. */
+  readonly spots = new Float32Array(PEOPLE * 3)
+  private roofs: THREE.InstancedMesh
+  private plates: THREE.InstancedMesh
+  private trees: THREE.InstancedMesh
+  private flames: THREE.InstancedMesh
+  private smoke: THREE.InstancedMesh
+  private folk: THREE.InstancedMesh
+  private water: THREE.InstancedMesh
+  private pin = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5, 12).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: CORAL }))
+  private seen = new Int32Array(CELLS).fill(-1)
+  private other: Int32Array | null = null
+  private heights = new Float32Array(CELLS)
+  private burning: number[] = []
+
+  constructor(edge: string) {
+    const make = (g: THREE.BufferGeometry, m: THREE.Material, n: number, shadows = true) => {
+      const mesh = new THREE.InstancedMesh(g, m, n)
+      mesh.castShadow = shadows
+      mesh.receiveShadow = true
+      mesh.frustumCulled = false
+      for (let i = 0; i < n; i++) { mesh.setMatrixAt(i, hidden); mesh.setColorAt(i, color.set('#fff')) }
+      this.group.add(mesh)
+      return mesh
+    }
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(WIDTH + 1, 1.5, WIDTH + 1), new THREE.MeshStandardMaterial({ color: edge, roughness: 0.8 }))
+    slab.position.y = -0.95
+    slab.receiveShadow = true
+    slab.castShadow = true
+    this.group.add(slab, this.pin)
+    this.pin.visible = false
+    this.plates = make(box, matte(), CELLS, false)
+    this.water = make(box, new THREE.MeshStandardMaterial({ roughness: 0.18, metalness: 0.25 }), CELLS, false)
+    this.bodies = make(box, windowed(), CELLS)
+    this.roofs = make(roofShape, matte(), CELLS)
+    this.trees = make(crown, matte(), CELLS * 2)
+    this.flames = make(flameShape, new THREE.MeshBasicMaterial({ color: '#ff8a1f' }), 120, false)
+    this.smoke = make(crown, new THREE.MeshStandardMaterial({ color: '#59545a', transparent: true, opacity: 0.55 }), 120, false)
+    this.folk = make(bodyShape, new THREE.MeshStandardMaterial({ roughness: 0.6, emissive: '#ffffff', emissiveIntensity: 0 }), PEOPLE)
+    // Let each person glow in their own colour after dark.
+    const skin = this.folk.material as THREE.MeshStandardMaterial
+    skin.onBeforeCompile = (s) => {
+      s.uniforms.uNight = uniforms.night
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (.25 + uNight * 1.1);')
+    }
+  }
+
+  height(cell: number) { return this.heights[cell] }
+
+  private put(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, c?: string | THREE.Color, turn = 0) {
+    dummy.position.set(x, y, z)
+    dummy.rotation.set(0, turn, 0)
+    dummy.scale.set(sx, sy, sz)
+    dummy.updateMatrix()
+    mesh.setMatrixAt(i, dummy.matrix)
+    if (c) mesh.setColorAt(i, color.set(c as THREE.ColorRepresentation))
+  }
+
+  /** `other` is the city to compare with, so buildings that turned out differently stand out. */
+  drawBuildings(w: World, other: World | null) {
+    const comparing = other?.tiles ?? null
+    const force = comparing !== this.other
+    this.other = comparing
+    let dirty = false
+    this.burning = []
+    for (let i = 0; i < CELLS; i++) {
+      const o = i * TILE, kind = w.tiles[o + T.kind], level = w.tiles[o + T.level], fire = w.tiles[o + T.fire]
+      if (fire > 0) this.burning.push(i)
+      const changed = comparing !== null && (comparing[o] !== kind || comparing[o + 1] !== level)
+      const key = kind * 64 + level * 2 + (changed ? 1 : 0)
+      if (key === this.seen[i] && !force) continue
+      this.seen[i] = key
+      dirty = true
+      this.drawCell(i, kind, level, changed)
+    }
+    if (!dirty) return
+    for (const m of [this.plates, this.water, this.bodies, this.roofs, this.trees]) {
+      m.instanceMatrix.needsUpdate = true
+      if (m.instanceColor) m.instanceColor.needsUpdate = true
+    }
+    this.bodies.computeBoundingSphere()
+  }
+
+  private drawCell(i: number, kind: number, level: number, changed: boolean) {
+    const x = cellX(i), z = cellZ(i), n = noise(i)
+    for (const m of [this.water, this.bodies, this.roofs]) m.setMatrixAt(i, hidden)
+    this.trees.setMatrixAt(i * 2, hidden)
+    this.trees.setMatrixAt(i * 2 + 1, hidden)
+    this.heights[i] = 0.1
+    const plate = (c: string, top = 0, size = 1) => this.put(this.plates, i, x, top - 0.1, z, size, 0.2, size, changed ? CORAL : c)
+    const body = (w: number, h: number, c: string) => {
+      this.put(this.bodies, i, x, h / 2, z, w, h, w, changed ? CORAL : c)
+      this.heights[i] = h
+    }
+    const tree = (k: number, dx: number, dz: number, s: number) =>
+      this.put(this.trees, i * 2 + k, x + dx, s * 0.95, z + dz, s, s * 1.25, s, pick(['#5f8f55', '#7aa35a', '#4c7d5a', '#93ad58'], i, k), n * 6)
+
+    switch (kind) {
+      case Kind.road: plate('#5b616b', -0.03); break
+      case Kind.water: this.plates.setMatrixAt(i, hidden); this.put(this.water, i, x, -0.23, z, 1, 0.1, 1, n > 0.5 ? '#3f87a6' : '#458fae'); break
+      case Kind.bridge: plate('#b9a88c', 0.06); break
+      case Kind.shutBridge: plate('#b9a88c', 0.06); this.put(this.bodies, i, x, 0.22, z, 0.12, 0.3, 0.95, CORAL); break
+      case Kind.home: {
+        plate('#9db27a')
+        const h = 0.3 + level * 0.2
+        body(0.68, h, pick(PALETTE.home, i))
+        this.put(this.roofs, i, x, h, z, 0.78, 0.32, 0.78, changed ? CORAL : pick(PALETTE.roof, i, 2), n > 0.5 ? 0 : Math.PI / 2)
+        this.heights[i] = h + 0.32
+        break
+      }
+      case Kind.office: plate('#b8b4a8'); body(0.76, 0.75 + level * 0.52, pick(PALETTE.office, i)); break
+      case Kind.shop: {
+        plate('#c9bda3')
+        const h = 0.38 + level * 0.14
+        body(0.74, h, '#f3ead9')
+        this.put(this.roofs, i, x, h, z, 0.96, 0.14, 0.96, changed ? CORAL : pick(PALETTE.shop, i))
+        this.heights[i] = h + 0.14
+        break
+      }
+      case Kind.shutShop: plate('#a39c8e'); body(0.74, 0.42, '#7c776f'); break
+      case Kind.station: plate('#b8b4a8'); body(0.86, 0.9, '#c0392f'); break
+      case Kind.park: plate('#86ab63'); tree(0, -0.2, 0.15, 0.27); tree(1, 0.22, -0.18, 0.21); break
+      case Kind.lot: plate('#bfae86', -0.01); break
+      case Kind.rubble: plate('#38343a'); this.put(this.bodies, i, x + 0.1, 0.07, z - 0.1, 0.42, 0.14, 0.3, '#232026', n * 3); break
+      default: plate(n > 0.5 ? '#8fae6c' : '#98b574'); if (n > 0.35) tree(0, (n - 0.6) * 0.5, noise(i, 5) * 0.4 - 0.2, 0.2 + noise(i, 6) * 0.14)
+    }
+  }
+
+  /** `part` is how far we are between the last tick and this one, from 0 to 1. */
+  drawPeople(w: World, part: number, marks: Int32Array | null, day: THREE.Color, focus: number) {
+    for (let i = 0; i < PEOPLE; i++) {
+      const o = i * PERSON, cell = w.people[o + P.cell], prev = w.people[o + P.prev]
+      const x = cellX(prev) + (cellX(cell) - cellX(prev)) * part, z = cellZ(prev) + (cellZ(cell) - cellZ(prev)) * part
+      const still = w.people[o + P.inside] === 1 && prev === cell
+      const lane = (noise(i, 9) - 0.5) * 0.5, side = (noise(i, 10) - 0.5) * 0.5
+      const y = still ? this.heights[cell] + 0.12 : 0.16
+      this.spots.set([x + (still ? 0 : lane), y, z + (still ? 0 : side)], i * 3)
+      const moved = marks !== null && (marks[i] & 32) !== 0
+      const size = i === focus ? 1.8 : moved ? 1.45 : 1
+      if (still) { this.folk.setMatrixAt(i, hidden); continue }
+      const ill = w.people[o + P.flu] > 0
+      this.put(this.folk, i, x + lane, y + 0.05 * size, z + side, size, size, size, moved || i === focus ? CORAL : ill ? '#a6d13c' : day)
+    }
+    this.pin.visible = focus >= 0
+    if (focus >= 0) this.pin.position.set(this.spots[focus * 3], this.spots[focus * 3 + 1] + 1.7 + Math.sin(uniforms.time.value * 3) * 0.15, this.spots[focus * 3 + 2])
+    this.folk.instanceMatrix.needsUpdate = true
+    this.folk.instanceColor!.needsUpdate = true
+  }
+
+  drawFire(time: number) {
+    let n = 0
+    for (const cell of this.burning) {
+      for (let k = 0; k < 4 && n < 120; k++, n++) {
+        const x = cellX(cell) + (noise(cell, k) - 0.5) * 0.6, z = cellZ(cell) + (noise(cell, k + 9) - 0.5) * 0.6
+        const s = 0.55 + Math.sin(time * 9 + k * 2.1 + cell) * 0.22
+        this.put(this.flames, n, x, this.heights[cell] + s * 0.4, z, 0.45, s, 0.45)
+        const rise = (time * 0.5 + k / 4 + noise(cell)) % 1
+        this.put(this.smoke, n, x + rise * 1.4, this.heights[cell] + 0.6 + rise * 4, z, 0.2 + rise * 0.6, 0.2 + rise * 0.6, 0.2 + rise * 0.6)
+      }
+    }
+    this.flames.count = this.smoke.count = n
+    this.flames.instanceMatrix.needsUpdate = this.smoke.instanceMatrix.needsUpdate = true
+  }
+}
