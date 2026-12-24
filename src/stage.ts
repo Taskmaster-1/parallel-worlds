@@ -7,17 +7,17 @@ const SEGMENTS = 22
 const GAP = WIDTH + 6
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-type Light = { at: number; sky: string; sun: string; power: number; fill: number; night: number; folk: string }
+type Light = { at: number; sky: string; sun: string; power: number; fill: number; night: number }
 const HOURS: Light[] = [
-  { at: 0, sky: '#101834', sun: '#6f88d6', power: 0.55, fill: 0.5, night: 1, folk: '#ffc56b' },
-  { at: 5, sky: '#1e2650', sun: '#8492de', power: 0.55, fill: 0.55, night: 0.95, folk: '#ffc56b' },
-  { at: 7, sky: '#f0bfa0', sun: '#ffb27a', power: 2.2, fill: 1.2, night: 0.2, folk: '#3a2f3c' },
-  { at: 10, sky: '#cfe2df', sun: '#fff1d6', power: 3.1, fill: 1.6, night: 0, folk: '#26283a' },
-  { at: 16, sky: '#d8e4d8', sun: '#ffeac2', power: 3.0, fill: 1.5, night: 0, folk: '#26283a' },
-  { at: 18.5, sky: '#ea9f7a', sun: '#ff9a5c', power: 2.1, fill: 1.1, night: 0.4, folk: '#3a2f3c' },
-  { at: 20, sky: '#4b4376', sun: '#a08fdc', power: 0.9, fill: 0.7, night: 0.95, folk: '#ffc56b' },
-  { at: 21.5, sky: '#1b2147', sun: '#7788d8', power: 0.6, fill: 0.55, night: 1, folk: '#ffc56b' },
-  { at: 24, sky: '#101834', sun: '#6f88d6', power: 0.55, fill: 0.5, night: 1, folk: '#ffc56b' },
+  { at: 0, sky: '#101834', sun: '#6f88d6', power: 0.55, fill: 0.5, night: 1 },
+  { at: 5, sky: '#1e2650', sun: '#8492de', power: 0.55, fill: 0.55, night: 0.95 },
+  { at: 7, sky: '#f0bfa0', sun: '#ffb27a', power: 2.2, fill: 1.2, night: 0.2 },
+  { at: 10, sky: '#cfe2df', sun: '#fff1d6', power: 3.1, fill: 1.6, night: 0 },
+  { at: 16, sky: '#d8e4d8', sun: '#ffeac2', power: 3.0, fill: 1.5, night: 0 },
+  { at: 18.5, sky: '#ea9f7a', sun: '#ff9a5c', power: 2.1, fill: 1.1, night: 0.4 },
+  { at: 20, sky: '#4b4376', sun: '#a08fdc', power: 0.9, fill: 0.7, night: 0.95 },
+  { at: 21.5, sky: '#1b2147', sun: '#7788d8', power: 0.6, fill: 0.55, night: 1 },
+  { at: 24, sky: '#101834', sun: '#6f88d6', power: 0.55, fill: 0.5, night: 1 },
 ]
 
 export class Stage {
@@ -30,10 +30,12 @@ export class Stage {
   private controls: OrbitControls
   private sun = new THREE.DirectionalLight('#fff', 3)
   private fill = new THREE.HemisphereLight('#fff', '#8b8f7a', 1.4)
-  private folk = new THREE.Color()
   private threads: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private size = new THREE.Vector2(1, 1)
   private swing = 0
+  private following: { person: number; changed: boolean } | null = null
+  private returning = false
+  private near = 0
   private wasSplit = false
   private apart = 0
   private wide = true
@@ -121,23 +123,61 @@ export class Stage {
     this.camera.updateProjectionMatrix()
     this.zoom = 0
   }
-  stopTurning() { this.controls.autoRotate = false }
 
   private fit(split: boolean, dt: number) {
     // Distance at which a width or a height, in cells, just fills the free space.
     const k = 1 / (2 * Math.tan((this.camera.fov * Math.PI) / 360))
     const reach = (w: number, h: number) => k * Math.max((w * innerHeight) / this.free.w, (h * innerHeight) / this.free.h)
-    const single = reach(50, 40)
+    const single = reach(56, 42)
     const both = this.wide ? reach(96, 46) : reach(48, 84)
     const want = split ? both : single
-    this.controls.minDistance = 14
+    this.controls.minDistance = 8
     this.controls.maxDistance = both * 1.5
     if (Math.abs(this.zoom - want) < 0.05) return
     // Ease towards the framing that fits, keeping whatever zoom the viewer chose.
     const from = this.zoom || this.camera.position.length()
     const to = this.zoom === 0 || calm ? want : from + (want - from) * (1 - Math.exp(-dt * 2.6))
-    this.camera.position.multiplyScalar(this.zoom === 0 ? want / this.camera.position.length() : to / from)
+    const arm = this.camera.position.clone().sub(this.controls.target)
+    arm.multiplyScalar(this.zoom === 0 ? want / arm.length() : to / from)
+    this.camera.position.copy(this.controls.target).add(arm)
     this.zoom = to
+  }
+
+  /** Keeps one person in the middle of the view. */
+  follow(person: number, changed: boolean) {
+    this.controls.autoRotate = false
+    this.swing = 0
+    if (!this.following) this.near = 0
+    this.following = { person, changed }
+  }
+  /** Goes back to looking at the whole model. */
+  release() {
+    if (!this.following) return
+    this.following = null
+    this.returning = true
+    this.zoom = this.camera.position.distanceTo(this.controls.target)
+    this.swing = this.wasSplit ? 1 : 0
+  }
+  private shift(to: THREE.Vector3, k: number) {
+    const step = to.clone().sub(this.controls.target).multiplyScalar(k)
+    this.controls.target.add(step)
+    this.camera.position.add(step)
+  }
+  private chase(view: CityView, person: number, dt: number) {
+    const k = calm ? 1 : 1 - Math.exp(-dt * 4)
+    this.shift(new THREE.Vector3().fromArray(view.spots, person * 3).add(view.group.position), k)
+    // Move in once, then leave the zoom to the viewer.
+    if (this.near < 0.99) {
+      this.near += (1 - this.near) * k
+      const arm = this.camera.position.clone().sub(this.controls.target)
+      arm.multiplyScalar(1 + ((24 - arm.length()) / arm.length()) * k)
+      this.camera.position.copy(this.controls.target).add(arm)
+    }
+  }
+  private settle(dt: number) {
+    if (!this.returning) return
+    this.shift(new THREE.Vector3(), calm ? 1 : 1 - Math.exp(-dt * 4))
+    if (this.controls.target.length() < 0.01) { this.shift(new THREE.Vector3(), 1); this.returning = false }
   }
 
   /** Turns to look at both cities squarely when they part, unless the viewer takes over. */
@@ -145,10 +185,10 @@ export class Stage {
     if (this.swing < 0.004) return
     this.controls.autoRotate = false
     const k = calm ? 1 : 1 - Math.exp(-dt * 2.4)
-    const at = new THREE.Spherical().setFromVector3(this.camera.position)
+    const at = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target))
     at.theta += (0.16 - at.theta) * k
     at.phi += (0.98 - at.phi) * k
-    this.camera.position.setFromSpherical(at)
+    this.camera.position.setFromSpherical(at).add(this.controls.target)
     this.swing *= 1 - k
   }
 
@@ -162,7 +202,6 @@ export class Stage {
     this.sun.intensity = a.power + (b.power - a.power) * k
     this.fill.intensity = a.fill + (b.fill - a.fill) * k
     uniforms.night.value = a.night + (b.night - a.night) * k
-    this.folk.set(a.folk).lerp(new THREE.Color(b.folk), k)
     const angle = hour > 5.5 && hour < 20 ? ((hour - 5.5) / 14.5) * Math.PI : Math.PI * 0.35
     this.sun.position.set(Math.cos(angle) * 70, 26 + Math.sin(angle) * 62, 42)
   }
@@ -178,19 +217,24 @@ export class Stage {
     this.changed.group.position.set(this.wide ? offset : 0, 0, this.wide ? 0 : offset)
     this.changed.group.visible = b !== null
 
+    const distance = this.camera.position.distanceTo(this.controls.target)
     this.original.drawBuildings(a, null)
-    this.original.drawPeople(a, part, b ? marks : null, this.folk, focus)
+    this.original.drawPeople(a, part, b ? marks : null, focus, distance)
     this.original.drawFire(uniforms.time.value)
     if (b) {
       this.changed.drawBuildings(b, a)
-      this.changed.drawPeople(b, part, marks, this.folk, focus)
+      this.changed.drawPeople(b, part, marks, focus, distance)
       this.changed.drawFire(uniforms.time.value)
     }
     this.weave(b ? marks : null)
     if (b && !this.wasSplit) this.swing = 1
     this.wasSplit = b !== null
-    this.face(dt)
-    this.fit(b !== null, dt)
+    if (this.following) this.chase(this.following.changed && b ? this.changed : this.original, this.following.person, dt)
+    else {
+      this.settle(dt)
+      this.face(dt)
+      this.fit(b !== null, dt)
+    }
     this.controls.update(dt)
     this.renderer.render(this.scene, this.camera)
   }
@@ -203,7 +247,7 @@ export class Stage {
     if (marks) {
       const A = this.original.group.position, B = this.changed.group.position, s = this.original.spots, d = this.changed.spots
       for (let i = 0; i < PEOPLE; i++) {
-        if (!marks[i]) continue
+        if (!marks[i] || (this.following && this.following.person !== i)) continue
         from[n * 3] = s[i * 3] + A.x; from[n * 3 + 1] = s[i * 3 + 1]; from[n * 3 + 2] = s[i * 3 + 2] + A.z
         to[n * 3] = d[i * 3] + B.x; to[n * 3 + 1] = d[i * 3 + 1]; to[n * 3 + 2] = d[i * 3 + 2] + B.z
         const far = Math.hypot(to[n * 3] - from[n * 3], to[n * 3 + 2] - from[n * 3 + 2])
@@ -216,33 +260,39 @@ export class Stage {
     if (n) for (const name of ['from', 'to', 'look']) g.attributes[name].needsUpdate = true
   }
 
-  /** What is under the pointer: a person if one is close, and the cell. Prefers outdoors people. */
-  pick(clientX: number, clientY: number, world: World, split: boolean): { cell: number; person: number } | null {
-    const ndc = new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2)
-    this.ray.setFromCamera(ndc, this.camera)
-    const view = this.original
-    let cell = -1
-    const hit = this.ray.intersectObject(view.bodies)[0]
-    if (hit?.instanceId !== undefined) cell = hit.instanceId
-    else {
-      const p = this.ray.ray.intersectPlane(this.ground, new THREE.Vector3())
-      if (!p) return null
-      p.sub(view.group.position)
-      const x = Math.floor(p.x + WIDTH / 2), y = Math.floor(p.z + WIDTH / 2)
-      if (x >= 0 && y >= 0 && x < WIDTH && y < WIDTH) cell = y * WIDTH + x
-    }
-    let person = -1, best = split ? 14 : 22
+  /** What is under the pointer: which city, which cell, and a person if one is close. */
+  pick(clientX: number, clientY: number, a: World, b: World | null): { cell: number; person: number; changed: boolean } | null {
+    this.ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.camera)
     const v = new THREE.Vector3()
-    for (let i = 0; i < PEOPLE; i++) {
-      if (world.people[i * PERSON + P.inside] === 1) continue
-      v.fromArray(view.spots, i * 3).add(view.group.position).project(this.camera)
-      const d = Math.hypot(((v.x + 1) / 2) * innerWidth - clientX, ((1 - v.y) / 2) * innerHeight - clientY)
-      if (d < best) { best = d; person = i }
+    let person = -1, changed = false, best = 20
+    for (const [view, world] of [[this.original, a], [this.changed, b]] as const) {
+      if (!world) continue
+      for (let i = 0; i < PEOPLE; i++) {
+        if (world.people[i * PERSON + P.inside] === 1) continue
+        v.fromArray(view.spots, i * 3).add(view.group.position).project(this.camera)
+        const d = Math.hypot(((v.x + 1) / 2) * innerWidth - clientX, ((1 - v.y) / 2) * innerHeight - clientY)
+        if (d < best) { best = d; person = i; changed = view === this.changed }
+      }
+    }
+    let cell = -1
+    const hits = [this.original, ...(b ? [this.changed] : [])].flatMap((view) => this.ray.intersectObject(view.bodies).slice(0, 1).map((hit) => ({ view, hit })))
+    const near = hits.sort((x, y) => x.hit.distance - y.hit.distance)[0]
+    if (near) {
+      cell = near.hit.instanceId!
+      if (person < 0) changed = near.view === this.changed
+    } else if (this.ray.ray.intersectPlane(this.ground, v)) {
+      for (const view of b ? [this.original, this.changed] : [this.original]) {
+        const x = Math.floor(v.x - view.group.position.x + WIDTH / 2), y = Math.floor(v.z - view.group.position.z + WIDTH / 2)
+        if (x < 0 || y < 0 || x >= WIDTH || y >= WIDTH) continue
+        cell = y * WIDTH + x
+        if (person < 0) changed = view === this.changed
+      }
     }
     if (person < 0 && cell >= 0) {
-      for (let i = 0; i < PEOPLE; i++) if (world.people[i * PERSON + P.inside] === 1 && world.people[i * PERSON + P.cell] === cell) { person = i; break }
+      const people = (changed && b ? b : a).people
+      for (let i = 0; i < PEOPLE; i++) if (people[i * PERSON + P.inside] === 1 && people[i * PERSON + P.cell] === cell) { person = i; break }
     }
-    return cell < 0 && person < 0 ? null : { cell, person }
+    return cell < 0 && person < 0 ? null : { cell, person, changed }
   }
 
   /** Screen position for the name tag at the front of a city. */

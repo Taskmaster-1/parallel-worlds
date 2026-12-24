@@ -34,6 +34,7 @@ export function describeEvent([, kind, a, b]: number[], kinds: Int32Array): stri
   switch (kind) {
     case Ev.fire: return `${cap(placeOf(a, kinds[a]))} caught fire.`
     case Ev.spotted: return b >= 0 ? `${nameOf(b)} spotted the fire at ${placeOf(a, kinds[a]).slice(4)}.` : null
+    case Ev.saved: return `Fire crews saved ${placeOf(a, kinds[a])}.`
     case Ev.burned: return `${cap(placeOf(a, b))} burned down.`
     case Ev.friends: return `${nameOf(a)} and ${nameOf(b)} became best friends.`
     case Ev.shopShut: return `${cap(placeOf(a, Kind.shop))} went out of business.`
@@ -89,4 +90,28 @@ export function describePerson(w: World, i: number): string {
   if (goal === p[P.home]) return `Walking home.${ill}`
   if (goal === p[P.work]) return `On the way to work.${ill}`
   return `Heading to ${placeOf(goal, w.tiles[goal * TILE])}.${ill}`
+}
+
+/** Who passed the flu to whom, from the first case to this person. */
+export function fluChain(events: number[][], person: number): number[] {
+  const from = new Map<number, number>()
+  for (const [, kind, a, b] of events) if (kind === Ev.flu) from.set(a, b)
+  const chain = [person]
+  for (let next = from.get(person); next !== undefined && chain.length < 420; next = from.get(next)) chain.unshift(next)
+  return chain
+}
+
+const MOODS = ['Miserable', 'Low', 'Fine', 'Happy', 'Delighted']
+/** One life, as label and value pairs in a fixed order. */
+export function lifeOf(w: World, i: number): [string, string][] {
+  const p = w.people.subarray(i * PERSON, (i + 1) * PERSON)
+  const short = (cell: number) => cap(placeOf(cell, w.tiles[cell * TILE]).slice(4).replace(' Street', ' St'))
+  return [
+    ['Home', short(p[P.home])],
+    ['Job', short(p[P.work])],
+    ['Best friend', p[P.friend] < 0 ? 'Nobody yet' : nameOf(p[P.friend])],
+    ['Favourite shop', short(p[P.shop])],
+    ['Flu', p[P.flu] === 0 ? 'Never' : p[P.flu] > 0 ? 'Has it now' : 'Recovered'],
+    ['Mood', MOODS[Math.min(4, Math.max(0, Math.floor((p[P.mood] - 20) / 14)))]],
+  ]
 }

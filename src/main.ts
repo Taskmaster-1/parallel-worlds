@@ -4,7 +4,7 @@ import { findButterfly } from './butterfly'
 import { C, CELLS, DAY, Do, Engine, HORIZON, Kind, PEOPLE, TILE, type Choice, type Difference } from './engine'
 import { History } from './history'
 import { Stage } from './stage'
-import { clockOf, dayOf, describeChoice, describePerson, firstKinds, nameOf, placeOf, twists } from './story'
+import { clockOf, dayOf, describeChoice, describePerson, firstKinds, fluChain, lifeOf, nameOf, placeOf, twists } from './story'
 
 const $ = <E extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as E
 const ENGINE = new URL('world.wasm', document.baseURI).href
@@ -30,7 +30,7 @@ async function start() {
   const canvas = $<HTMLCanvasElement>('stage')
   const stage = new Stage(canvas)
 
-  let time = START, playing = true, speed = 0, tool = 0, focus = -1
+  let time = START, playing = true, speed = 0, tool = 0, focus = -1, followed = -1, inChanged = false
   let diff: Difference = { displaced: 0, lives: 0, places: 0 }
   let search: AbortController | null = null
   let drawn = -1, last = performance.now(), listed = ''
@@ -53,6 +53,7 @@ async function start() {
     if (!history.change(Math.floor(time), choice)) return false
     focus = choice.kind === Do.delay || choice.kind === Do.stayHome ? choice.target : -1
     tool = 0
+    unfollow()
     canvas.classList.remove('aiming')
     tip.hidden = true
     time = Math.floor(time)
@@ -67,6 +68,7 @@ async function start() {
   function startOver() {
     time = Math.max(START, history.fork)
     history.undo()
+    unfollow()
     focus = -1
     drawn = -1
     window.history.replaceState(null, '', `${location.pathname}?city=${history.seed}`)
@@ -74,7 +76,58 @@ async function start() {
     showTools()
   }
 
-  function showTools(message = 'Stop the city at any moment, change one thing, and watch both futures.') {
+  function unfollow() {
+    followed = -1
+    stage.release()
+  }
+  function back() {
+    unfollow()
+    focus = history.choice && (history.choice.kind === Do.delay || history.choice.kind === Do.stayHome) ? history.choice.target : -1
+    if (history.choice) showResult(); else showTools()
+  }
+  /** Follow one person, and lay their two lives side by side. */
+  function follow(person: number, changed: boolean) {
+    followed = focus = person
+    inChanged = changed && history.split(Math.floor(time))
+    tip.hidden = true
+    listed = ''
+    panel.innerHTML = '<h1 id="name"></h1><p id="doing"></p><div id="life"></div><div class="row" id="acts"></div>'
+    panel.scrollTop = 0
+    $('name').textContent = nameOf(person)
+    stage.follow(person, inChanged)
+    updateLife()
+  }
+  function updateLife() {
+    const split = history.split(Math.floor(time)), { a, b } = engine
+    if (!split) inChanged = false
+    const one = lifeOf(a, followed), two = split ? lifeOf(b, followed) : null
+    const cells = one.map(([label, value], i) => `<tr><th>${label}</th><td>${value}</td>${two ? `<td class="${two[i][1] === value ? '' : 'off'}">${two[i][1]}</td>` : ''}</tr>`).join('')
+    let html = `<table class="life">${two ? '<thead><tr><th></th><th>Original</th><th>Changed</th></tr></thead>' : ''}<tbody>${cells}</tbody></table>`
+    const sick = [one, two].map((life) => !!life && life[4][1] !== 'Never')
+    if (two && sick[0] !== sick[1]) {
+      const chain = fluChain(History.eventsUntil(sick[1] ? b : a), followed)
+      const shown = chain.length > 7 ? [...chain.slice(0, 3).map(nameOf), `${chain.length - 6} more people`, ...chain.slice(-3).map(nameOf)] : chain.map(nameOf)
+      html += `<h2>How the flu reached them</h2><p>${shown.join(' → ')}. That chain only happened in the ${sick[1] ? 'changed' : 'original'} city.</p>`
+    }
+    const doing = describePerson(inChanged ? b : a, followed)
+    const acts = split
+      ? `<button data-act="swap">See the ${inChanged ? 'original' : 'changed'}</button><button data-act="back">Back</button>`
+      : `${history.choice ? '' : '<button data-act="hold">Hold up 10 min</button>'}<button data-act="back">Back</button>`
+    if (html + doing + acts === listed) return
+    listed = html + doing + acts
+    $('doing').textContent = doing
+    $('life').innerHTML = html
+    // Leave the buttons alone unless they change, so that one is never replaced mid-click.
+    if ($('acts').innerHTML !== acts) $('acts').innerHTML = acts
+    $('acts').onclick = (e) => {
+      const act = (e.target as HTMLElement).dataset.act
+      if (act === 'back') back()
+      if (act === 'swap') follow(followed, !inChanged)
+      if (act === 'hold' && !change({ kind: Do.delay, target: followed, amount: 5 })) back()
+    }
+  }
+
+  function showTools(message = 'Stop the city at any moment, change one thing, and watch both futures. Click anyone to follow them.') {
     listed = ''
     panel.innerHTML = `<h1>Parallel Worlds</h1><p id="message"></p>
       <button class="big" id="find">Find the butterfly<small>Try holding up each of the ${PEOPLE} people here</small></button>
@@ -87,6 +140,7 @@ async function start() {
   }
 
   async function find() {
+    unfollow()
     const at = history.nextBusy(Math.floor(time))
     time = at
     tool = 0
@@ -119,16 +173,17 @@ async function start() {
     search = null
   }
 
-  let note = ''
+  let note = '', caption = ''
   function showResult() {
     listed = ''
     panel.innerHTML = `<h1 id="what"></h1><p id="note"></p><div class="count"><b id="lives">0</b> <span id="lives-word"></span></div>
       <table><thead><tr><th></th><th>Original</th><th>Changed</th></tr></thead><tbody id="stats"></tbody></table>
-      <ul class="twists" id="twists"></ul>
+      <div id="most"></div><ul class="twists" id="twists"></ul>
       <div class="row"><button id="copy">Copy link</button><button id="over">Start over</button></div>`
     $('what').textContent = describeChoice(history.choice!, kinds)
-    $('note').textContent = note || `${dayOf(history.fork)}, ${clockOf(history.fork)}. Everything else was exactly the same.`
+    caption = note || `${dayOf(history.fork)}, ${clockOf(history.fork)}. Everything else was exactly the same.`
     note = ''
+    $('note').textContent = caption
     $('over').onclick = startOver
     $('copy').onclick = async () => {
       try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'Copied' } catch { $('copy').textContent = 'Copy the address bar' }
@@ -136,7 +191,18 @@ async function start() {
     }
     updateResult()
   }
+  /** The people with the most differences between their two lives. */
+  function mostChanged(): number[] {
+    const count = (m: number) => [1, 2, 4, 8, 16].filter((bit) => m & bit).length
+    return Array.from(engine.marks.keys()).filter((i) => engine.marks[i] & 31)
+      .sort((x, y) => count(engine.marks[y]) - count(engine.marks[x]) || x - y).slice(0, 3)
+  }
+  function whatDiffers(i: number) {
+    const words = [[1, 'home'], [2, 'job'], [8, 'best friend'], [16, 'health'], [4, 'favourite shop']] as const
+    return `Different ${words.filter(([bit]) => engine.marks[i] & bit).map(([, w]) => w).join(', ')}`
+  }
   function updateResult() {
+    if (followed >= 0) return updateLife()
     if (!history.choice || search || !document.getElementById('lives')) return
     const split = history.split(Math.floor(time)), { a, b } = engine
     const other = split ? b : a
@@ -145,10 +211,17 @@ async function start() {
     $('lives-word').textContent = lives === 1 ? 'life is different' : 'lives are different'
     const rows: [string, number][] = [['Caught the flu', C.infected], ['Buildings burned', C.burned], ['Best friendships', C.friends], ['Shops closed', C.shut]]
     const stats = rows.map(([label, i]) => `<tr><th>${label}</th><td>${a.clock[i]}</td><td class="${a.clock[i] !== other.clock[i] ? 'off' : ''}">${other.clock[i]}</td></tr>`).join('')
-    const list = split ? twists(History.eventsUntil(a), History.eventsUntil(b), history.fork, kinds).slice(0, 3) : []
+    const list = split ? twists(History.eventsUntil(a), History.eventsUntil(b), history.fork, kinds).slice(0, 2) : []
     const html = list.map((t) => `<li class="${t.changed ? 'changed' : ''}"><small>${t.changed ? 'Only in the changed city' : 'Only in the original'}, ${dayOf(t.tick)}, ${clockOf(t.tick)}</small>${t.text}</li>`).join('')
-    if (stats + html === listed) return
-    listed = stats + html
+    const most = split ? mostChanged() : []
+    const people = most.length ? `<h2>Follow a changed life</h2><ul class="follow">${most.map((i) => `<li><button data-person="${i}">${nameOf(i)}<br><small>${whatDiffers(i)}</small></button></li>`).join('')}</ul>` : ''
+    const healed = split && lives === 0 && history.healedBy(Math.floor(time))
+    const say = healed ? 'The city absorbed it. The two worlds are the same again.' : caption
+    if ($('note').textContent !== say) $('note').textContent = say
+    if (stats + html + people === listed) return
+    listed = stats + html + people
+    $('most').innerHTML = people
+    $('most').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-person]'); if (b) follow(Number(b.dataset.person), true) }
     $('stats').innerHTML = stats
     $('twists').innerHTML = html
   }
@@ -175,13 +248,13 @@ async function start() {
     return fits ? { kind: tool, target: hit.cell, amount: 0 } : null
   }
   function hover(x: number, y: number) {
-    const hit = stage.pick(x, y, engine.a, history.split(Math.floor(time)))
+    const hit = stage.pick(x, y, engine.a, history.split(Math.floor(time)) ? engine.b : null)
     const aim = tool ? usable(hit) : null
-    if (!hit || (tool && !aim) || (!tool && hit.person < 0)) { tip.hidden = true; if (!history.choice) focus = -1; return }
+    if (!hit || (tool && !aim) || (!tool && hit.person < 0)) { tip.hidden = true; if (tool) focus = -1; return }
     const person = tool === 0 || tool === Do.delay || tool === Do.stayHome
     tip.innerHTML = '<b></b><span></span>'
     tip.children[0].textContent = person ? nameOf(hit.person) : tool === Do.bridge ? 'Shut this bridge' : placeOf(hit.cell, engine.a.tiles[hit.cell * TILE])
-    tip.children[1].textContent = person ? describePerson(engine.a, hit.person) : ''
+    tip.children[1].textContent = person ? describePerson(hit.changed ? engine.b : engine.a, hit.person) : ''
     if (person && tool) focus = hit.person
     tip.hidden = false
     tip.style.left = `${Math.min(x + 16, innerWidth - 260)}px`
@@ -196,8 +269,10 @@ async function start() {
     const still = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
     down = null
     if (!still || search) return
-    const choice = tool ? usable(stage.pick(e.clientX, e.clientY, engine.a, false)) : null
+    const hit = stage.pick(e.clientX, e.clientY, engine.a, history.split(Math.floor(time)) ? engine.b : null)
+    const choice = tool ? usable(hit) : null
     if (choice) change(choice)
+    else if (!tool && hit && hit.person >= 0) follow(hit.person, hit.changed)
     else if (e.pointerType !== 'mouse') hover(e.clientX, e.clientY)
   })
   $('play').onclick = () => { if (time >= HORIZON) time = Math.max(START, history.fork); setPlaying(!playing) }
@@ -213,7 +288,7 @@ async function start() {
   }
   window.addEventListener('keydown', (e) => {
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); $('play').click() }
-    if (e.key === 'Escape' && tool) setTool(tool)
+    if (e.key === 'Escape') { if (tool) setTool(tool); else if (followed >= 0) back() }
   })
 
   function frame(now: number) {

@@ -55,6 +55,18 @@ const checks = {
     await page.getByRole('heading', { name: 'Parallel Worlds' }).waitFor()
     return page
   },
+  async 'following someone shows both of their lives and how the flu reached them'() {
+    const page = await open('?test#2-982-1-210')
+    await at(page, 10080)
+    await page.locator('[data-person]').first().click()
+    await page.getByRole('heading', { name: 'How the flu reached them' }).waitFor()
+    assert.equal(await page.locator('.life tbody tr').count(), 6)
+    await page.getByRole('button', { name: 'See the original' }).click()
+    await page.getByRole('button', { name: 'See the changed' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Start over' }).waitFor()
+    return page
+  },
   async 'the search finds a butterfly'() {
     const page = await open('?test')
     await at(page, 982)

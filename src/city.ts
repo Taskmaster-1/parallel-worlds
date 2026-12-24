@@ -11,6 +11,8 @@ const PALETTE = {
   home: ['#e9d3b4', '#d98f6c', '#f0e4cf', '#c9776a', '#e6b98a', '#b9c4a7'],
   roof: ['#8d4a3c', '#5e5560', '#a65d46', '#6d6a5b'],
   office: ['#9fb3bd', '#c3cdd0', '#7f98a8', '#d8d3c6'],
+  clothes: ['#2f5fb3', '#e0a526', '#2f8f83', '#f4f0e6', '#7c4a9e', '#333a52', '#d9698a', '#5a8f3c'],
+  skin: ['#8d5a3b', '#c98d62', '#f0c49b', '#5f3b28', '#dba67c'],
   shop: ['#f2b84b', '#3f9c94', '#ea8f9c', '#5d78c4', '#8dbb5e'],
 }
 const noise = (i: number, k = 0) => {
@@ -61,7 +63,8 @@ const box = new THREE.BoxGeometry(1, 1, 1)
 const roofShape = gable()
 const crown = new THREE.IcosahedronGeometry(1, 1)
 const flameShape = new THREE.ConeGeometry(0.5, 1, 6)
-const bodyShape = new THREE.CapsuleGeometry(0.13, 0.24, 3, 8)
+const bodyShape = new THREE.CapsuleGeometry(0.12, 0.2, 4, 10)
+const headShape = new THREE.SphereGeometry(0.105, 12, 10)
 const matte = () => new THREE.MeshStandardMaterial({ roughness: 0.95 })
 
 /** One city on its own slab. Buildings are redrawn only when something about them changes. */
@@ -76,6 +79,7 @@ export class CityView {
   private flames: THREE.InstancedMesh
   private smoke: THREE.InstancedMesh
   private folk: THREE.InstancedMesh
+  private heads: THREE.InstancedMesh
   private water: THREE.InstancedMesh
   private pin = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5, 12).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: CORAL }))
   private seen = new Int32Array(CELLS).fill(-1)
@@ -107,12 +111,13 @@ export class CityView {
     this.flames = make(flameShape, new THREE.MeshBasicMaterial({ color: '#ff8a1f' }), 120, false)
     this.smoke = make(crown, new THREE.MeshStandardMaterial({ color: '#59545a', transparent: true, opacity: 0.55 }), 120, false)
     this.folk = make(bodyShape, new THREE.MeshStandardMaterial({ roughness: 0.6, emissive: '#ffffff', emissiveIntensity: 0 }), PEOPLE)
-    // Let each person glow in their own colour after dark.
+    this.heads = make(headShape, matte(), PEOPLE)
+    // Let each person glow in their own colour after dark, or nobody could find them.
     const skin = this.folk.material as THREE.MeshStandardMaterial
     skin.onBeforeCompile = (s) => {
       s.uniforms.uNight = uniforms.night
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (.25 + uNight * 1.1);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (.18 + uNight * .9);')
     }
   }
 
@@ -198,7 +203,7 @@ export class CityView {
   }
 
   /** `part` is how far we are between the last tick and this one, from 0 to 1. */
-  drawPeople(w: World, part: number, marks: Int32Array | null, day: THREE.Color, focus: number) {
+  drawPeople(w: World, part: number, marks: Int32Array | null, focus: number, distance: number) {
     for (let i = 0; i < PEOPLE; i++) {
       const o = i * PERSON, cell = w.people[o + P.cell], prev = w.people[o + P.prev]
       const x = cellX(prev) + (cellX(cell) - cellX(prev)) * part, z = cellZ(prev) + (cellZ(cell) - cellZ(prev)) * part
@@ -208,14 +213,22 @@ export class CityView {
       this.spots.set([x + (still ? 0 : lane), y, z + (still ? 0 : side)], i * 3)
       const moved = marks !== null && (marks[i] & 32) !== 0
       const size = i === focus ? 1.8 : moved ? 1.45 : 1
-      if (still) { this.folk.setMatrixAt(i, hidden); continue }
+      if (still) { this.folk.setMatrixAt(i, hidden); this.heads.setMatrixAt(i, hidden); continue }
       const ill = w.people[o + P.flu] > 0
-      this.put(this.folk, i, x + lane, y + 0.05 * size, z + side, size, size, size, moved || i === focus ? CORAL : ill ? '#a6d13c' : day)
+      const bob = prev === cell ? 0 : Math.abs(Math.sin((part + i) * Math.PI)) * 0.05
+      this.put(this.folk, i, x + lane, y + 0.06 * size + bob, z + side, size, size, size, moved || i === focus ? CORAL : pick(PALETTE.clothes, i, 3))
+      this.put(this.heads, i, x + lane, y + 0.35 * size + bob, z + side, size, size, size, ill ? '#a6d13c' : pick(PALETTE.skin, i, 4))
     }
     this.pin.visible = focus >= 0
-    if (focus >= 0) this.pin.position.set(this.spots[focus * 3], this.spots[focus * 3 + 1] + 1.7 + Math.sin(uniforms.time.value * 3) * 0.15, this.spots[focus * 3 + 2])
+    if (focus >= 0) {
+      const k = THREE.MathUtils.clamp(distance / 110, 0.14, 1.3)
+      this.pin.scale.setScalar(k)
+      this.pin.position.set(this.spots[focus * 3], this.spots[focus * 3 + 1] + 0.75 + k * (0.9 + Math.sin(uniforms.time.value * 3) * 0.15), this.spots[focus * 3 + 2])
+    }
     this.folk.instanceMatrix.needsUpdate = true
     this.folk.instanceColor!.needsUpdate = true
+    this.heads.instanceMatrix.needsUpdate = true
+    this.heads.instanceColor!.needsUpdate = true
   }
 
   drawFire(time: number) {

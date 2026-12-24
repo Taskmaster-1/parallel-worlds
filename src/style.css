@@ -38,7 +38,16 @@ tbody th, tbody td { padding: 5px 0; }
 .twists li { padding: 7px 0; border-top: 1px solid var(--rule); line-height: 1.32; }
 .twists small { display: block; font-size: 13px; color: var(--soft); }
 .twists .changed small { color: var(--coral-ink); }
-.row { display: flex; gap: 8px; }
+.row { position: sticky; bottom: -20px; display: flex; gap: 8px; margin: 0 -20px -20px; padding: 10px 20px 20px; background: var(--paper); }
+.life { margin: 0 0 12px; table-layout: fixed; }
+.life th { width: 74px; font-size: 13px; vertical-align: top; }
+.life td { width: auto; padding-left: 8px; text-align: left; line-height: 1.25; vertical-align: top; }
+.life thead th + th { width: auto; padding-left: 8px; text-align: left; }
+.follow { display: grid; margin: 0 0 12px; padding: 0; list-style: none; }
+.follow button { width: 100%; min-height: 36px; padding: 5px 0; border-top: 1px solid var(--rule); text-align: left; }
+.follow button:hover { color: var(--coral-ink); }
+.follow small { font-size: 13px; color: var(--soft); }
+h2 { margin: 14px 0 4px; font-size: 15px; font-weight: 700; }
 .row button { flex: 1; min-height: 42px; border-radius: 9px; border: 1px solid var(--ink); font-weight: 700; }
 .row button:hover { background: var(--ink); color: var(--paper); }
 
@@ -64,6 +73,7 @@ footer { position: fixed; left: 20px; right: 20px; bottom: 20px; display: flex; 
 
 @media (max-width: 720px) {
   #panel { top: 10px; left: 10px; right: 10px; width: auto; max-height: 40dvh; padding: 14px 16px; }
+  .row { bottom: -14px; margin: 0 -16px -14px; padding: 8px 16px 14px; }
   h1 { font-size: 22px; }
   .count b { display: inline; font-size: 34px; }
   .tools { grid-template-columns: 1fr 1fr; column-gap: 14px; }
