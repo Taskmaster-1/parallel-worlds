@@ -2,6 +2,8 @@
 
 A small city of 420 people. Stop it at any moment, change one thing, and watch both futures side by side.
 
+**[Play it in your browser](https://taskmaster-1.github.io/parallel-worlds/)** or **[jump straight to a split city](https://taskmaster-1.github.io/parallel-worlds/#2-982-1-210)**.
+
 ![Two copies of a model city joined by coral threads, one for each of the 207 people whose life is now different](docs/day.png)
 
 Here, one person was held up for ten minutes on a Tuesday morning. Two weeks later 278 of the 420 lives are different. In one city 16 people caught the flu. In the other, 185 did.
