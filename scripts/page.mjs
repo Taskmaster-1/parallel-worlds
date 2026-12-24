@@ -79,6 +79,15 @@ const checks = {
     await page.waitForFunction(() => document.getElementById('clock').textContent === '08:20')
     return page
   },
+  async 'saving a video hides the panels, and stopping brings them back'() {
+    const page = await open('?test#2-982-1-210')
+    await page.getByRole('button', { name: 'Save video' }).click()
+    await page.getByRole('button', { name: 'Stop recording' }).waitFor()
+    assert.equal(await page.locator('#panel').isVisible(), false)
+    await page.getByRole('button', { name: 'Stop recording' }).click()
+    await page.getByRole('button', { name: 'Save video' }).waitFor()
+    return page
+  },
   async 'the search finds a butterfly'() {
     const page = await open('?test')
     await at(page, 982)

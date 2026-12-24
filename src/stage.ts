@@ -35,6 +35,7 @@ export class Stage {
   private swing = 0
   private following: { person: number; changed: boolean } | null = null
   private returning = false
+  private bare = false
   private near = 0
   private wasSplit = false
   private apart = 0
@@ -117,7 +118,7 @@ export class Stage {
     this.camera.aspect = w / h
     this.wide = w > h
     // Centre the city in the space the panel and the timeline leave free.
-    const left = w > 720 ? 336 : 0, bottom = w > 720 ? 92 : 114, top = w > 720 ? 0 : h * 0.4
+    const left = w > 720 && !this.bare ? 336 : 0, bottom = this.bare ? h * 0.04 : w > 720 ? 92 : 114, top = this.bare ? h * 0.14 : w > 720 ? 0 : h * 0.4
     this.free = { w: w - left, h: h - bottom - top }
     this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h)
     this.camera.updateProjectionMatrix()
@@ -141,6 +142,13 @@ export class Stage {
     arm.multiplyScalar(this.zoom === 0 ? want / arm.length() : to / from)
     this.camera.position.copy(this.controls.target).add(arm)
     this.zoom = to
+  }
+
+  /** Uses the whole window for the city, while the panels are hidden for a recording. */
+  setBare(on: boolean) {
+    this.bare = on
+    this.resize()
+    if (on) this.swing = 1
   }
 
   /** Keeps one person in the middle of the view. */

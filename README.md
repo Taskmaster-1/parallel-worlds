@@ -14,6 +14,8 @@ Click anyone to follow them. Once the city has split you can compare their two l
 
 ![Following one person across a bridge on their way to work](docs/follow.png)
 
+**Save video** turns any split into a 13-second clip.
+
 ## Today’s rescue
 
 Every day there is a new city with a bad flu outbreak, the same one for everybody. You can change one thing. How many people can you save? Shutting a bridge usually makes it worse.
