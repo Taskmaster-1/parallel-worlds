@@ -1,6 +1,7 @@
 import '@fontsource-variable/familjen-grotesk'
 import './style.css'
 import { findButterfly } from './butterfly'
+import { canRecord, Clip, clipTime, LENGTH } from './clip'
 import { C, CELLS, DAY, Do, Engine, HORIZON, Kind, PEOPLE, TILE, type Choice, type Difference } from './engine'
 import { History } from './history'
 import { addTry, prettyDate, record, RESCUE_START, rescueSeed, today, validDate } from './rescue'
@@ -193,6 +194,39 @@ async function start() {
     search = null
   }
 
+  let clip: Clip | null = null, clipAt = 0, resume = 0
+  /** Plays the split from the start with the panels hidden, and saves it as a video. */
+  async function recordClip() {
+    await document.fonts.ready
+    resume = time
+    clip = new Clip(canvas)
+    clipAt = 0
+    document.body.classList.add('recording')
+    $('rec').hidden = false
+    stage.setBare(true)
+    setPlaying(false)
+    clip.start()
+  }
+  function endClip() {
+    clip = null
+    document.body.classList.remove('recording')
+    $('rec').hidden = true
+    stage.setBare(false)
+    time = resume
+  }
+  async function saveClip(done: Clip) {
+    endClip()
+    try {
+      const file = await done.finish()
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = file.name
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+    } catch (e) { caption = `The video could not be saved: ${(e as Error).message}`; drawn = -1 }
+  }
+  $('rec').onclick = () => { clip?.cancel(); endClip() }
+
   let par = -1
   /** The verdict on a rescue. `fresh` is false when coming back from following someone. */
   function showRescued(fresh = true) {
@@ -240,7 +274,9 @@ async function start() {
     panel.innerHTML = `<h1 id="what"></h1><p id="note"></p><div class="count"><b id="lives">0</b> <span id="lives-word"></span></div>
       <table><thead><tr><th></th><th>Original</th><th>Changed</th></tr></thead><tbody id="stats"></tbody></table>
       <div id="most"></div><ul class="twists" id="twists"></ul>
-      <div class="row"><button id="copy">Copy link</button><button id="over">Start over</button></div>`
+      <div class="row"><button id="copy">Copy link</button>${canRecord() ? '<button id="film">Save video</button>' : ''}<button id="over">Start over</button></div>`
+    const film = document.getElementById('film')
+    if (film) film.onclick = recordClip
     $('what').textContent = describeChoice(history.choice!, kinds)
     caption = note || `${dayOf(history.fork)}, ${clockOf(history.fork)}. Everything else was exactly the same.`
     note = ''
@@ -345,6 +381,7 @@ async function start() {
     if (i !== undefined) setSpeed(Number(i))
   }
   window.addEventListener('keydown', (e) => {
+    if (clip) { if (e.key === 'Escape') $('rec').click(); return }
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); $('play').click() }
     if (e.key === 'Escape') { if (tool) setTool(tool); else if (followed >= 0) back() }
   })
@@ -355,6 +392,10 @@ async function start() {
     if (playing && !search) {
       time = Math.min(HORIZON, time + dt * SPEEDS[speed][1])
       if (time >= HORIZON) setPlaying(false)
+    }
+    if (clip) {
+      clipAt += dt
+      time = clipTime(clipAt, history.fork)
     }
     const tick = Math.floor(time), split = history.split(tick)
     if (tick !== drawn) {
@@ -371,6 +412,10 @@ async function start() {
     for (const [id, view] of [['tag-a', stage.original], ['tag-b', stage.changed]] as const) {
       $(id).hidden = !split
       if (split) { const p = stage.above(view); $(id).style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 0)` }
+    }
+    if (clip) {
+      clip.frame({ title: describeChoice(history.choice!, kinds), when: `${dayOf(tick)}, ${clockOf(tick)}`, count: String(diff.lives), label: diff.lives === 1 ? 'life is different' : 'lives are different' })
+      if (clipAt >= LENGTH) void saveClip(clip)
     }
     requestAnimationFrame(frame)
   }

@@ -74,6 +74,9 @@ footer { position: fixed; left: 20px; right: 20px; bottom: 20px; display: flex; 
 .tag { position: fixed; left: 0; top: 0; padding: 3px 10px; border-radius: 6px; background: var(--paper); font-weight: 700; pointer-events: none; }
 .tag.changed { background: var(--coral-ink); color: #fff; }
 
+.recording #panel, .recording footer, .recording .tag, .recording #tip { visibility: hidden; }
+#rec { position: fixed; right: 20px; top: 20px; min-height: 44px; padding: 0 16px; border-radius: 9px; background: var(--paper); font-weight: 700; }
+
 @media (max-width: 720px) {
   #panel { top: 10px; left: 10px; right: 10px; width: auto; max-height: 40dvh; padding: 14px 16px; }
   .row { bottom: -14px; margin: 0 -16px -14px; padding: 8px 16px 14px; }
