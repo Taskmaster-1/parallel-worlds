@@ -40,6 +40,7 @@ const checks = {
   async 'shutting a bridge by clicking it splits the world'() {
     const page = await open('?test')
     await at(page, 980)
+    await page.getByText('Change something yourself').click()
     await page.getByRole('button', { name: 'Shut a bridge' }).click()
     // The camera may still be turning, so aim again until the click lands.
     for (let i = 0; i < 8 && !(await page.locator('#lives').count()); i++) {
@@ -89,10 +90,23 @@ const checks = {
     await page.getByRole('button', { name: 'Save video' }).waitFor()
     return page
   },
+  async 'dragging selects no text and changes nothing, and nor does clicking a building'() {
+    const page = await open('?test')
+    await at(page, 720 * 2 + 30) // The middle of the night, so everyone is indoors.
+    const before = await page.locator('#panel').innerText()
+    await page.mouse.move(60, 60)
+    await page.mouse.down()
+    await page.mouse.move(800, 300, { steps: 5 })
+    await page.mouse.up()
+    for (const [x, y] of [[600, 250], [700, 300], [760, 340]]) await page.mouse.click(x, y)
+    assert.equal(await page.evaluate(() => getSelection().toString()), '')
+    assert.equal(await page.locator('#panel').innerText(), before)
+    return page
+  },
   async 'the search finds a butterfly'() {
     const page = await open('?test')
     await at(page, 982)
-    await page.getByRole('button', { name: /Find the butterfly/ }).click()
+    await page.getByRole('button', { name: /Find who matters most/ }).click()
     await page.getByRole('heading', { name: 'was held up for ten minutes.' }).waitFor({ timeout: 90000 })
     assert.match(await page.locator('#note').innerText(), /of the 420 people/)
     return page

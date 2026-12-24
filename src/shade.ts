@@ -8,7 +8,7 @@ export class ShadePass extends Pass {
   private half = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
   private find = new FullScreenQuad(new THREE.ShaderMaterial({
     vertexShader,
-    uniforms: { tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() }, uProject: { value: new THREE.Matrix4() }, uRadius: { value: 1.1 } },
+    uniforms: { tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() }, uProject: { value: new THREE.Matrix4() }, uRadius: { value: 0.75 } },
     fragmentShader: `varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uUnproject; uniform mat4 uProject; uniform float uRadius;
       vec3 at(vec2 uv) { vec4 p = uUnproject * vec4(vec3(uv, texture2D(tDepth, uv).r) * 2. - 1., 1.); return p.xyz / p.w; }
       void main() {
@@ -33,8 +33,8 @@ export class ShadePass extends Pass {
         float s = 0.;
         for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) s += texture2D(tShade, vUv + (vec2(x, y) - 1.5) * uTexel).r;
         vec4 c = texture2D(tDiffuse, vUv);
-        // Shade towards a deep blue instead of black, which keeps the colours clean.
-        gl_FragColor = vec4(c.rgb * mix(vec3(.3, .32, .5), vec3(1.), s / 16.), c.a);
+        // Shade towards cool grey instead of black, and let the corners of the picture fall off a little.
+        gl_FragColor = vec4(c.rgb * mix(vec3(.24, .25, .3), vec3(1.), s / 16.) * (1. - dot(vUv - .5, vUv - .5) * .55), c.a);
       }`,
   }))
   constructor(private camera: THREE.PerspectiveCamera) { super() }
