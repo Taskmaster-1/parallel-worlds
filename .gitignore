@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.blood/
+.DS_Store
+test-results/
