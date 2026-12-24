@@ -96,10 +96,15 @@ test "people are always on a road or inside a building" (seed: u64) {
 test "best friends are mutual" (seed: u64) {
     let w = World.new(seed.to_i32())
     w.run(DAY * 4)
+    let pairs: i32 = 0
     for i in 0..PEOPLE {
         let f = w.people[at(i)].friend
-        if f >= 0 { assert w.people[at(f)].friend == i }
+        if f >= 0 {
+            assert w.people[at(f)].friend == i
+            pairs += 1
+        }
     }
+    assert pairs == w.c.friends * 2
 }
 
 test "impossible choices are refused" {
@@ -112,14 +117,19 @@ test "impossible choices are refused" {
 
 test "nobody is listed in a place they have left" (seed: u64) {
     let w = World.new(seed.to_i32())
+    let listed: i32 = 0
     for _ in 0..12 {
         w.run(61)
         gather(mut w.c, mut w.tiles, mut w.people, mut w.events)
         for cell in 0..CELLS {
             let i = w.tiles[at(cell)].first
-            if i >= 0 { assert w.people[at(i)].cell == cell }
+            if i >= 0 {
+                assert w.people[at(i)].cell == cell
+                listed += 1
+            }
         }
     }
+    assert listed > 0
 }
 
 test "an unnoticed fire destroys a building, and a noticed one does not" {
