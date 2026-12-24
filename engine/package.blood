@@ -1,0 +1,7 @@
+Package {
+    name: "world"
+    version: "0.1.0"
+    entry: "world.root"
+    caps: []
+    ffi: Ffi { symbols: ["pw_*"] }
+}

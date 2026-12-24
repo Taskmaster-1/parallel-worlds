@@ -1,0 +1,19 @@
+namespace world
+
+/// There is no shared random stream. Every roll is a pure function of the seed and of who or what
+/// is rolling, so an unrelated change can never reshuffle the dice for the rest of the city.
+/// Two worlds can only drift apart through cause and effect.
+@overflow(wrap)
+pub fn hash(seed: i32, a: i32, b: i32, c: i32) -> u32 {
+    let h: u32 = seed.to_u32() * 0x9E3779B1 + 0x7F4A7C15
+    h = (h ^ a.to_u32()) * 0x85EBCA77
+    h = (h ^ (h >> 15) ^ b.to_u32()) * 0xC2B2AE3D
+    h = (h ^ (h >> 13) ^ c.to_u32()) * 0x27D4EB2F
+    h = (h ^ (h >> 16)) * 0x2C1B3C6D
+    h ^ (h >> 15)
+}
+
+/// A number from 0 to n - 1.
+pub fn roll(seed: i32, a: i32, b: i32, c: i32, n: i32) -> i32 {
+    (hash(seed, a, b, c) % n.to_u32()).to_i32()
+}

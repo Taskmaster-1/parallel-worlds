@@ -1,0 +1,133 @@
+namespace world
+
+fn is_road_line(n: i32) -> bool { n % 5 == 2 }
+
+fn plan_cell(seed: i32, x: i32, y: i32) -> i32 {
+    let river = 19 + roll(seed, y / 6, 0, 1, 2)
+    let banks = x >= 18 && x <= 21
+    let wet = x >= river - 1 && x <= river + 1
+    if banks {
+        if y == 7 || y == 17 || y == 27 { return BRIDGE }
+        return if wet { WATER } else { GRASS }
+    }
+    if is_road_line(x) || is_road_line(y) { return ROAD }
+    let r = roll(seed, x, y, 2, 100)
+    if x < 18 {
+        if r < 64 { return HOME }
+        if r < 70 { return SHOP }
+        if r < 77 { return PARK }
+        if r < 88 { return OFFICE }
+        return LOT
+    }
+    if r < 24 { return HOME }
+    if r < 72 { return OFFICE }
+    if r < 79 { return SHOP }
+    if r < 87 { return PARK }
+    LOT
+}
+
+pub fn is_open(kind: i32) -> bool { kind == ROAD || kind == BRIDGE }
+
+fn find_door(tiles: [Tile], cell: i32) -> i32 {
+    for dir in 0i32..4 {
+        let n = neighbour(cell, dir)
+        if n >= 0 && tiles[at(n)].kind == ROAD { return n }
+    }
+    -1
+}
+
+/// A random place of one kind, or -1 if the city has none.
+pub fn pick_place(tiles: [Tile], kind: i32, seed: i32, a: i32, b: i32) -> i32 {
+    for try_no in 0i32..80 {
+        let cell = roll(seed, a, b, 1000 + try_no, CELLS)
+        if tiles[at(cell)].kind == kind { return cell }
+    }
+    for cell in 0..CELLS {
+        if tiles[at(cell)].kind == kind { return cell }
+    }
+    -1
+}
+
+pub fn build_city(mut c: Clock, mut tiles: [Tile], mut people: [Person], seed: i32) {
+    c = no_clock()
+    c.seed = seed
+    let roads: i32 = 0
+    for cell in 0..CELLS {
+        let t = no_tile()
+        t.kind = plan_cell(seed, cell % WIDTH, cell / WIDTH)
+        if is_open(t.kind) {
+            t.road = roads
+            roads += 1
+        }
+        tiles[at(cell)] = t
+    }
+    tiles[at(13 * WIDTH + 8)].kind = STATION
+    tiles[at(23 * WIDTH + 28)].kind = STATION
+    for cell in 0..CELLS {
+        let kind = tiles[at(cell)].kind
+        if kind == GRASS || kind == WATER || is_open(kind) { continue }
+        let door = find_door(tiles, cell)
+        tiles[at(cell)].door = door
+        if door < 0 {
+            tiles[at(cell)].kind = GRASS
+        } else if kind == HOME || kind == SHOP {
+            tiles[at(cell)].level = 1 + roll(seed, cell, 0, 3, 2)
+            tiles[at(cell)].money = 12
+        } else if kind == OFFICE {
+            tiles[at(cell)].level = 2 + roll(seed, cell, 0, 3, 4)
+        }
+    }
+    for i in 0..PEOPLE {
+        let p = no_person()
+        p.home = pick_place(tiles, HOME, seed, i, 11)
+        p.work = pick_place(tiles, OFFICE, seed, i, 12)
+        p.shop = pick_place(tiles, SHOP, seed, i, 13)
+        p.cell = p.home
+        p.prev = p.home
+        p.mood = 40 + roll(seed, i, 0, 14, 21)
+        people[at(i)] = p
+    }
+    // Two people arrive with the flu, which is close to the tipping point between a fizzle and an outbreak.
+    for k in 0i32..2 {
+        let i = roll(seed, k, 0, 15, PEOPLE)
+        if people[at(i)].flu == 0 { c.infected += 1 }
+        people[at(i)].flu = 1
+    }
+}
+
+/// Fills `dist` with the walking distance between every pair of road cells.
+pub fn build_paths(tiles: [Tile], mut dist: [u16], mut queue: [i32]) {
+    for i in 0..dist.len() { dist[i] = 65535 }
+    for start in 0..CELLS {
+        let s = tiles[at(start)]
+        if !is_open(s.kind) { continue }
+        let row = s.road * MAX_ROADS
+        dist[at(row + s.road)] = 0
+        queue[0] = start
+        let head: i32 = 0
+        let tail: i32 = 1
+        while head < tail {
+            let cell = queue[at(head)]
+            head += 1
+            let d = dist[at(row + tiles[at(cell)].road)]
+            for dir in 0i32..4 {
+                let n = neighbour(cell, dir)
+                if n < 0 || !is_open(tiles[at(n)].kind) { continue }
+                let slot = at(row + tiles[at(n)].road)
+                if dist[slot] != 65535 { continue }
+                dist[slot] = d + 1
+                queue[at(tail)] = n
+                tail += 1
+            }
+        }
+    }
+}
+
+/// Steps from one road cell to another, or NOWHERE.
+pub fn walk_length(tiles: [Tile], dist: [u16], from_cell: i32, to_cell: i32) -> i32 {
+    if from_cell < 0 || to_cell < 0 { return NOWHERE }
+    let a = tiles[at(from_cell)].road
+    let b = tiles[at(to_cell)].road
+    if a < 0 || b < 0 { return NOWHERE }
+    dist[at(b * MAX_ROADS + a)].to_i32()
+}

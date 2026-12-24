@@ -1,0 +1,28 @@
+namespace world
+
+@export("pw_build")
+pub fn pw_build(mut c: Clock, mut tiles: [Tile], mut people: [Person], seed: i32) {
+    build_city(mut c, mut tiles, mut people, seed)
+}
+
+@export("pw_paths")
+pub fn pw_paths(tiles: [Tile], mut dist: [u16], mut queue: [i32]) { build_paths(tiles, mut dist, mut queue) }
+
+@export("pw_run")
+pub fn pw_run(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], dist: [u16], ticks: i32) {
+    for _ in 0..ticks { step(mut c, mut tiles, mut people, mut events, dist) }
+}
+
+@export("pw_choose")
+pub fn pw_choose(mut c: Clock, mut tiles: [Tile], mut people: [Person], mut events: [Event], kind: i32, target: i32, amount: i32) -> i32 {
+    if choose(mut c, mut tiles, mut people, mut events, kind, target, amount) { 1 } else { 0 }
+}
+
+@export("pw_compare")
+pub fn pw_compare(tiles_a: [Tile], people_a: [Person], tiles_b: [Tile], people_b: [Person], mut marks: [i32], mut out: Diff) {
+    compare(tiles_a, people_a, tiles_b, people_b, mut marks, mut out)
+}
+
+/// Keeps every export alive, and lets the page check that it speaks the same layout.
+@export("pw_layout")
+pub fn root() -> i32 { 1 }
