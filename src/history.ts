@@ -64,6 +64,11 @@ export class History {
     const end = this.series[last + 1]?.tick ?? HORIZON
     return last < this.series.length - 1 && tick >= Math.max(end, this.fork + 90)
   }
+  /** The final count of one statistic in both worlds. */
+  ending(stat: number) {
+    const last = (snaps: Snap[]) => snaps[snaps.length - 1]?.data[stat] ?? 0
+    return { original: last(this.snapsA), changed: last(this.snapsB) }
+  }
   undo() {
     this.fork = -1
     this.choice = null
