@@ -107,12 +107,19 @@ const checks = {
     for (const size of [wide, { width: 390, height: 844 }]) {
       const page = await open('?test&tour', size)
       const says = (text) => page.locator('#coach p').filter({ hasText: text }).waitFor({ timeout: 30000 })
+      // The camera may still be flying in, so aim again until the click lands.
       const clickLit = async () => {
-        await page.waitForTimeout(300)
-        const r = await page.locator('#ring').boundingBox()
-        const card = await page.locator('#coach').boundingBox()
-        assert.ok(card.x >= 0 && card.y >= 0 && card.x + card.width <= size.width && card.y + card.height <= size.height, 'the card stays on screen')
-        await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+        const step = await page.locator('#coach small').innerText()
+        for (let i = 0; i < 8; i++) {
+          await page.waitForTimeout(300)
+          const r = await page.locator('#ring').boundingBox()
+          const card = await page.locator('#coach').boundingBox()
+          assert.ok(card.x >= 0 && card.y >= 0 && card.x + card.width <= size.width && card.y + card.height <= size.height, 'the card stays on screen')
+          await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+          const moved = await page.waitForFunction((old) => document.querySelector('#coach small').textContent !== old, step, { timeout: 5000 }).catch(() => null)
+          if (moved) return
+        }
+        assert.fail(`clicking the lit thing did nothing on step ${step}`)
       }
       await says('walking to work')
       await page.mouse.click(size.width / 2, size.height - 20) // Anything else does nothing.
@@ -165,7 +172,12 @@ for (const [name, check] of Object.entries(checks)) {
     assert.deepEqual(page.errors, [])
     await page.close()
     console.log(`ok: ${name}`)
-  } catch (e) { failed++; console.error(`FAILED: ${name}\n${e.stack}`) }
+  } catch (e) {
+    failed++
+    console.error(`FAILED: ${name}\n${e.stack}`)
+    // A page left open keeps drawing, and starves the checks after it.
+    for (const context of browser.contexts()) await context.close()
+  }
 }
 await browser.close()
 await server.close()
